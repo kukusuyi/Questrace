@@ -94,6 +94,8 @@ flutter build ios --release --no-codesign --dart-define=APP_FLAVOR=production
 
 GitHub Actions 的 `release-v2.yml` 仅允许从 `master-v2.0` 手动预检，或由该分支提交上的 `v2.*` 标签正式发布。它构建 Windows x64、macOS arm64/x64、Linux amd64/arm64 和 Android。Windows 使用项目自签名 Authenticode 证书，macOS 使用 ad-hoc 签名且不进行 Apple 公证，Android 使用项目 release keystore。Windows 和 macOS 包不具备公开 CA/Apple 信任，首次启动会显示安全警告。
 
+正式发布会将同一套安装包及 `SHA256SUMS` 发布到 GitHub 和 GitCode，并下载校验两端文件。需要替换同版本发行包时，在 `master-v2.0` 手动运行该工作流并启用 `replace_existing_release`；全部平台构建成功后才更新 GitHub 标签和附件，标签更新会检查构建开始时的旧值以防覆盖并发修改。GitCode 发布需要配置 `GITCODE_TOKEN` Secret；已有同名附件必须与本次校验值一致。
+
 ## 架构
 
 ```text

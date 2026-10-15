@@ -42,7 +42,7 @@ async function launch({health} = {}) {
     destroy() { trayDestroyed = true; }
   }
   const electron = {app, BrowserWindow, Tray, Menu: {buildFromTemplate: x => x},
-    nativeImage: {createFromDataURL() {}}, dialog: {showErrorBox: (...args) => errors.push(args)}};
+    nativeImage: {createFromPath() { return {resize() {return {};}}; }}, dialog: {showErrorBox: (...args) => errors.push(args)}};
   vm.runInNewContext(source, {
     __dirname, process: {platform: 'win32'},
     require(name) {

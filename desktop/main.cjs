@@ -45,12 +45,11 @@ async function boot(){
  lines.on('line',async line=>{let data;try{data=JSON.parse(line)}catch{return};if(data.event!=='ready'||booted||quitting)return;booted=true;clearTimeout(timeout);ready=data;
  try{const response=await fetch(data.url+'/healthz');if(!response.ok)throw Error('健康检查失败');
  if(quitting)return;
- win=new BrowserWindow({width:1280,height:850,minWidth:900,minHeight:640,title:branding.windowTitle,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}});
+ win=new BrowserWindow({width:1280,height:850,minWidth:900,minHeight:640,title:branding.windowTitle,icon:path.join(__dirname,'assets/icon.png'),webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}});
  win.webContents.setWindowOpenHandler(openWindow);
  win.webContents.on('will-navigate',(event,url)=>{if(new URL(url).origin!==data.url)event.preventDefault()});
  win.on('close',e=>{if(!quitting){e.preventDefault();if(process.platform==='win32')app.quit();else win.hide()}});
- // Embedded PNG avoids runtime asset dependencies for the tray icon.
- const icon=nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAASklEQVR4nO3SwQkAIAzF0O7iQg7R/VfQq1cRGqQJ9P7gN8KORs5VcQIECLgCvPY/AJ9AAA7AnxAH4BMIwAH4E+IAfAIBAnoBWrYBv+oHK1KNPpQAAAAASUVORK5CYII=');
+ const icon=nativeImage.createFromPath(path.join(__dirname,'assets/tray.png')).resize({width:process.platform==='darwin'?22:32,height:process.platform==='darwin'?22:32});
  tray=new Tray(icon);tray.setToolTip(branding.trayTooltip);tray.setContextMenu(Menu.buildFromTemplate([{label:branding.trayOpenLabel,click:show},...data.urls.map(url=>({label:'复制 '+url,click:()=>clipboard.writeText(url)})),{type:'separator'},{label:'退出并停止服务',click:()=>app.quit()}]));tray.on('click',show);
  const refreshAddresses=async()=>{try{const response=await fetch(data.url+'/api/v1/system/status');const result=await response.json();if(quitting||!tray)return;tray.setContextMenu(Menu.buildFromTemplate([{label:branding.trayOpenLabel,click:show},...result.data.urls.map(url=>({label:'复制 '+url,click:()=>clipboard.writeText(url)})),{type:'separator'},{label:'退出并停止服务',click:()=>app.quit()}]));}catch{}};void refreshAddresses();addressTimer=setInterval(refreshAddresses,10000);
  await win.loadURL(data.url+(data.setup_token?'/setup#token='+encodeURIComponent(data.setup_token):'/'));

@@ -23,7 +23,9 @@
       "main.cjs",
       "external-links.cjs",
       "branding.cjs",
-      "data-dir.cjs"
+      "data-dir.cjs",
+      "assets/icon.png",
+      "assets/tray.png"
     ],
     "extraResources": [
       {
@@ -38,10 +40,13 @@
       "output": "../dist/desktop"
     },
     "win": {
+      "icon": "assets/icon.ico",
       "target": "nsis",
       "artifactName": "Questrace-${version}-windows-${arch}-Setup.exe"
     },
     "nsis": {
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
       "include": "build/installer.nsh",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
@@ -51,6 +56,7 @@
       "runAfterFinish": true
     },
     "mac": {
+      "icon": "assets/icon.icns",
       "target": "zip",
       "category": "public.app-category.education",
       "hardenedRuntime": true,

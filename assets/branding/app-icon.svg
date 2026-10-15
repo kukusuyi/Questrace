@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="倾斜的错题笔记本图标">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#FCFAF7"/>
+      <stop offset="1" stop-color="#F4F1EB"/>
+    </linearGradient>
+    <linearGradient id="spine" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#94B6F5"/>
+      <stop offset="1" stop-color="#527CD0"/>
+    </linearGradient>
+    <linearGradient id="cover" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#FFFDFC"/>
+      <stop offset="1" stop-color="#FAF7F2"/>
+    </linearGradient>
+    <filter id="shadow" x="-25%" y="-25%" width="150%" height="170%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <clipPath id="clipCover">
+      <path d="M320 250 H739 Q815 250 815 326 V722 Q815 787 740 787 H304 Q235 787 235 718 V335 Q235 250 320 250 Z"/>
+    </clipPath>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#background)"/>
+  <g transform="rotate(-11 520 525)">
+    <!-- Warm soft ambient shadow -->
+    <rect x="253" y="298" width="600" height="553" rx="76" fill="#9F9BAB" opacity=".18" filter="url(#shadow)"/>
+    <!-- Side index tabs -->
+    <path d="M799 382 H842 Q873 382 873 413 V474 Q873 502 843 502 H799Z" fill="#A7C1FC"/>
+    <path d="M799 522 H849 Q880 522 880 553 V616 Q880 644 851 644 H799Z" fill="#F9BF78"/>
+    <!-- Sheets behind the notebook cover -->
+    <path d="M299 286 H752 Q840 286 840 367 V739 Q840 826 754 826 H299 Q225 826 225 750 V359 Q225 286 299 286Z" fill="#C5C0C8"/>
+    <path d="M298 284 H754 Q821 284 821 357 V736 Q821 806 754 806 H301 Q244 806 244 735 V351 Q244 284 298 284Z" fill="#EEE8E3"/>
+    <!-- Book's front cover -->
+    <path d="M320 250 H739 Q815 250 815 326 V718 Q815 773 740 773 H303 Q235 773 235 706 V335 Q235 250 320 250Z" fill="url(#cover)"/>
+    <!-- Rounded blue spine -->
+    <g clip-path="url(#clipCover)">
+      <path d="M230 247 H363 V784 H300 Q230 784 230 712Z" fill="url(#spine)"/>
+      <path d="M235 246 H276 V788 H235Z" fill="#5B80D4" opacity=".44"/>
+      <path d="M357 250 H371 V775 H357Z" fill="#6D97E6" opacity=".3"/>
+    </g>
+    <!-- Tiny curved edge indicates the closed book -->
+    <path d="M289 791 Q259 803 260 825 Q266 845 299 840 H740 Q815 840 838 772" stroke="#658DDC" stroke-width="21" stroke-linecap="round" fill="none"/>
+    <path d="M306 818 H728" stroke="#F7F2EA" stroke-width="14" stroke-linecap="round"/>
+    <!-- Checkmark and playful notebook lines -->
+    <path d="M539 453 L587 503 L686 403" stroke="#F67D65" stroke-width="48" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M447 589 H572" stroke="#DBDAE4" stroke-width="30" stroke-linecap="round"/>
+    <path d="M447 654 H692" stroke="#DBDAE4" stroke-width="30" stroke-linecap="round"/>
+    <path d="M447 716 H557" stroke="#DBDAE4" stroke-width="30" stroke-linecap="round"/>
+  </g>
+</svg>

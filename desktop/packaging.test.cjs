@@ -12,6 +12,7 @@ test('packaged main process loads using only shipped files', (t) => {
   t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
   // Stage the explicit shipping list without access to the source directory.
   for (const file of manifest.build.files) {
+    fs.mkdirSync(path.dirname(path.join(directory, file)), {recursive: true});
     fs.copyFileSync(path.join(__dirname, file), path.join(directory, file));
   }
   const entry = path.join(directory, manifest.main);
