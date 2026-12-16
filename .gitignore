@@ -38,9 +38,16 @@ mobile/flutter_app/config/app_config.json
 .vscode/
 .reasonix/
 .DS_Store
+.ssh/
 **/.gradle/
 **/__pycache__/
 **/.runtime/
 
 # Local release signing material (certificates, private keys and CI secrets)
 /.release-secrets/
+
+# Per-machine mobile deployment preferences
+/mobile-release/mobile-release.local.json
+
+# Flutter golden failure artifacts
+mobile/flutter_app/test/**/failures/

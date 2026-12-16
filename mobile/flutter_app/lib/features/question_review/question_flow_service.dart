@@ -44,27 +44,38 @@ class QuestionFlowService {
       throw StateError('当前没有可分析的草稿');
     }
 
+    if (draft.questionJson.standardSolution.trim().isEmpty) {
+      throw StateError('请先核对标准解');
+    }
     draftController.markStatus(DraftStatus.aiProcessing);
-    await draftController.flush();
+    try {
+      await draftController.flush();
 
-    final result = await _ref
-        .read(aiRepositoryProvider)
-        .analyzeWrongQuestion(
-          AnalyzeWrongQuestionPayload(
-            classification: draft.classification,
-            providerName: draft.providerName.isEmpty
-                ? null
-                : draft.providerName,
-            modelName: draft.modelName.isEmpty ? null : draft.modelName,
-            chapter: draft.chapterLocked && draft.chapter.isNotEmpty
-                ? draft.chapter
-                : null,
-            questionJson: draft.questionJson,
-            ocrContext: draft.ocrContext,
-          ),
-        );
+      final result = await _ref
+          .read(aiRepositoryProvider)
+          .analyzeWrongQuestion(
+            AnalyzeWrongQuestionPayload(
+              classification: draft.classification,
+              providerName: draft.providerName.isEmpty
+                  ? null
+                  : draft.providerName,
+              modelName: draft.modelName.isEmpty ? null : draft.modelName,
+              chapter: draft.chapterLocked && draft.chapter.isNotEmpty
+                  ? draft.chapter
+                  : null,
+              questionJson: draft.questionJson,
+              ocrContext: draft.ocrContext,
+            ),
+          );
 
-    draftController.applyAiAnalysis(result);
+      draftController.applyAiAnalysis(result);
+    } catch (_) {
+      if (_ref.read(questionDraftControllerProvider)?.questionJson ==
+          draft.questionJson) {
+        draftController.markStatus(draft.status);
+      }
+      rethrow;
+    }
   }
 
   Future<int> saveCurrentDraft() async {

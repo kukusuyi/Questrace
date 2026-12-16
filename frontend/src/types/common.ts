@@ -13,8 +13,8 @@ export interface PageResult<T> {
 
 export type SourceType = 'manual' | 'image' | 'import'
 export type MasteryStatus = 'unmastered' | 'learning' | 'mastered'
-export type SimilarityType = 'tag' | 'semantic' | 'mistake' | 'hybrid'
-export type VectorType = 'semantic' | 'mistake'
+export type SimilarityType = 'tag' | 'knowledge' | 'mistake' | 'hybrid'
+export type VectorType = 'knowledge' | 'mistake'
 export type OCRConfidence = 'high' | 'medium' | 'low'
 export type DraftFlowMode = 'manual' | 'upload'
 export type DraftStatus =

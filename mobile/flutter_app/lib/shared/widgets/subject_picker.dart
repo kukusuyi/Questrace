@@ -1,3 +1,4 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/api_client.dart';
@@ -106,23 +107,21 @@ class SubjectPicker extends ConsumerWidget {
                 },
               )
             else
-              DropdownMenu<String>(
-                key: ValueKey('subject-${value.subjectId}'),
-                initialSelection: selected?.id ?? '',
-                expandedInsets: EdgeInsets.zero,
-                enableFilter: true,
-                label: const Text('学科'),
-                dropdownMenuEntries: [
-                  DropdownMenuEntry(
+              AppDropdown<String>(
+                value: selected?.id ?? '',
+                decoration: const InputDecoration(labelText: '学科'),
+                searchLabel: '搜索学科',
+                items: [
+                  DropdownMenuItem(
                     value: '',
-                    label: filter ? '全部学科' : '自动识别／待分类',
+                    child: Text(filter ? '全部学科' : '自动识别／待分类'),
                   ),
                   for (final s in items.where(
                     (s) => s.recommended || s.id == value.subjectId,
                   ))
-                    DropdownMenuEntry(value: s.id, label: s.name),
+                    DropdownMenuItem(value: s.id, child: Text(s.name)),
                 ],
-                onSelected: (id) {
+                onChanged: (id) {
                   if (id != null) select(id);
                 },
               ),
@@ -207,10 +206,9 @@ class SubjectPicker extends ConsumerWidget {
               ),
             if (selected?.courses.isNotEmpty == true) ...[
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
+              AppDropdown<String>(
                 key: ValueKey('course-${value.subjectId}-${value.courseId}'),
-                initialValue: course?.id ?? '',
-                isExpanded: true,
+                value: course?.id ?? '',
                 decoration: const InputDecoration(labelText: '课程'),
                 items: [
                   DropdownMenuItem(
@@ -237,12 +235,11 @@ class SubjectPicker extends ConsumerWidget {
             if (selected != null) ...[
               const SizedBox(height: 12),
               if (selected.specialized)
-                DropdownButtonFormField<String>(
+                AppDropdown<String>(
                   key: ValueKey(
                     'chapter-${value.subjectId}-${value.courseId}-$chapter',
                   ),
-                  initialValue: chapters.contains(chapter) ? chapter : '',
-                  isExpanded: true,
+                  value: chapters.contains(chapter) ? chapter : '',
                   decoration: const InputDecoration(labelText: '章节'),
                   items: [
                     DropdownMenuItem(

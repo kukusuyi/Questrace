@@ -2,6 +2,7 @@ package repository
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"github.com/kukusuyi/Questrace/backend/internal/pkg/searchtext"
 	"strings"
@@ -32,8 +33,8 @@ func (r *SQLiteQuestionRepository) Create(question model.WrongQuestion) (model.W
 
 	result, err := tx.Exec(
 		`INSERT INTO wrong_question
-		(user_id, subject_id, course_id, classification_status, analysis_stale, subject, chapter, question_core, standard_solution, wrong_solution, semantic_summary, mistake_summary, difficulty_level, mastery_status, source_type, source_image_id, source_image_url, is_deleted, deleted_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(id,user_id, subject_id, course_id, classification_status, analysis_stale, subject, chapter, question_core, standard_solution, wrong_solution, semantic_summary, mistake_summary, difficulty_level, mastery_status, source_type, source_image_id, source_image_url, is_deleted, deleted_at, created_at, updated_at)
+		VALUES ((SELECT (coalesce((SELECT max(id) FROM wrong_question),0)/4096+1)*4096+slot FROM sync_node WHERE slot>=0),?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		question.UserID,
 		question.SubjectID, question.CourseID, question.ClassificationStatus, question.AnalysisStale,
 		question.Subject,
@@ -62,6 +63,9 @@ func (r *SQLiteQuestionRepository) Create(question model.WrongQuestion) (model.W
 		return model.WrongQuestion{}, err
 	}
 
+	if err = writeQuestionStructure(tx, questionID, question, true); err != nil {
+		return model.WrongQuestion{}, err
+	}
 	if err = r.replaceQuestionTags(tx, questionID, question.UserID, question.Tags); err != nil {
 		return model.WrongQuestion{}, err
 	}
@@ -129,6 +133,9 @@ func (r *SQLiteQuestionRepository) Update(question model.WrongQuestion) (model.W
 		err = apperrors.New(409, 40901, "题目已被修改，请刷新后重试")
 		return model.WrongQuestion{}, err
 	}
+	if err = writeQuestionStructure(tx, question.ID, question, false); err != nil {
+		return model.WrongQuestion{}, err
+	}
 	if err = r.replaceQuestionTags(tx, question.ID, question.UserID, question.Tags); err != nil {
 		return model.WrongQuestion{}, err
 	}
@@ -155,6 +162,13 @@ func (r *SQLiteQuestionRepository) GetByID(id int64) (model.WrongQuestion, bool)
 		return model.WrongQuestion{}, false
 	}
 
+	var options, regions string
+	if err = r.db.QueryRow("SELECT question_type,options_json,source_regions FROM question_learning WHERE question_id=?", id).Scan(&item.Type, &options, &regions); err != nil {
+		return model.WrongQuestion{}, false
+	}
+	if json.Unmarshal([]byte(options), &item.Options) != nil || json.Unmarshal([]byte(regions), &item.Regions) != nil {
+		return model.WrongQuestion{}, false
+	}
 	tagMap, err := r.loadTagsByQuestionIDs([]int64{id})
 	if err == nil {
 		item.Tags = tagMap[id]
@@ -165,6 +179,8 @@ func (r *SQLiteQuestionRepository) GetByID(id int64) (model.WrongQuestion, bool)
 
 func (r *SQLiteQuestionRepository) List(filter QuestionFilter) ([]model.WrongQuestion, int, error) {
 	whereSQL, args := buildQuestionFilterSQL(filter)
+	// The legacy endpoint remains a wrong-question view of the common bank.
+	whereSQL += ` AND (EXISTS(SELECT 1 FROM question_learning m WHERE m.question_id=q.id AND m.legacy_wrong=1) OR EXISTS(SELECT 1 FROM study_grade g WHERE g.question_id=q.id AND g.active=1 AND g.verdict IN ('incorrect','partial')))`
 
 	countQuery := "SELECT COUNT(*) FROM wrong_question q" + whereSQL
 	var total int
@@ -485,4 +501,22 @@ func nullableDifficulty(value int) any {
 		return nil
 	}
 	return value
+}
+
+func writeQuestionStructure(tx *sql.Tx, id int64, q model.WrongQuestion, created bool) error {
+	if !q.StructureChanged {
+		return nil
+	}
+	options, e := json.Marshal(append([]string{}, q.Options...))
+	if e != nil {
+		return e
+	}
+	regions, e := json.Marshal(append([]model.StudyRegion{}, q.Regions...))
+	if e != nil {
+		return e
+	}
+	// The legacy insert trigger copies a solution into the reference. It is
+	// not a verified choice letter and must never grade a new OCR question.
+	_, e = tx.Exec("UPDATE question_learning SET question_type=?, options_json=?,source_regions=?, answer_confirmed=0,reference_answer=CASE WHEN ? THEN '' ELSE reference_answer END WHERE question_id=?", q.Type, string(options), string(regions), created, id)
+	return e
 }

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,7 +39,12 @@ func run() error {
 	parent := flag.Bool("parent-stdio", false, "Exit when parent closes stdin")
 	backup := flag.String("backup", "", "Export offline backup archive and exit")
 	restore := flag.String("restore", "", "Restore offline backup archive and exit")
+	desktopMode := flag.Bool("desktop", false, "Start under the desktop shell")
+	models := flag.Bool("model-worker", false, "Private model subprocess")
 	flag.Parse()
+	if *models {
+		return app.RunModels()
+	}
 	var err error
 	// An explicit --data-dir wins; then the environment; then the platform data
 	// directory, which reuses a pre-rename Notebook directory in place.
@@ -65,6 +73,21 @@ func run() error {
 	if *restore != "" {
 		return app.Restore(*dir, *restore)
 	}
+	var desk *app.Desktop
+	if *desktopMode {
+		if !*parent {
+			return fmt.Errorf("需要桌面程序启动")
+		}
+		master, e := bufio.NewReader(os.Stdin).ReadString('\n')
+		if e != nil {
+			return e
+		}
+		desk, *dir, err = app.LoadDesktop(*dir, strings.TrimSpace(master))
+		if err != nil {
+			return err
+		}
+		desk.Restart = func() { _ = json.NewEncoder(os.Stdout).Encode(map[string]string{"event": "restart"}) }
+	}
 	cfg, err := config.LoadLocal(*dir)
 	if err != nil {
 		return err
@@ -80,6 +103,11 @@ func run() error {
 		return err
 	}
 	defer rt.DB.Close()
+	if desk != nil {
+		if err = rt.AttachDesktop(desk); err != nil {
+			return err
+		}
+	}
 	explicit := false
 	flag.Visit(func(f *flag.Flag) {
 		if f.Name == "port" {
@@ -116,16 +144,36 @@ func run() error {
 	done := make(chan struct{})
 	go func() { defer close(done); rt.RunWorker(ctx) }()
 	server := &http.Server{Handler: rt, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	var secure *http.Server
+	if desk != nil && desk.Relay() {
+		cert, e := desk.Certificate()
+		if e != nil {
+			return e
+		}
+		ln, e := net.Listen("tcp", net.JoinHostPort(*host, "0"))
+		if e != nil {
+			return e
+		}
+		desk.SecurePort = ln.Addr().(*net.TCPAddr).Port
+		secure = &http.Server{Handler: rt, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+		go secure.Serve(tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}))
+	}
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
 		<-ctx.Done()
 		shutdown, c := context.WithTimeout(context.Background(), 10*time.Second)
 		defer c()
+		if secure != nil {
+			_ = secure.Shutdown(shutdown)
+		}
 		_ = server.Shutdown(shutdown)
 	}()
 	ready := map[string]any{"event": "ready", "url": local, "urls": rt.URLs, "data_dir": *dir, "log": logFile.Name(), "version": buildinfo.Version}
-	if rt.NeedsSetup() {
+	if desk != nil {
+		ready["desktop_token"] = desk.Token
+	}
+	if rt.NeedsSetup() && (desk == nil || !desk.Relay()) {
 		ready["setup_token"] = cfg.SetupToken
 	}
 	_ = json.NewEncoder(os.Stdout).Encode(ready)

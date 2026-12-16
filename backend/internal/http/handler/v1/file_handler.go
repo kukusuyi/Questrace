@@ -22,6 +22,7 @@ func (h *FileHandler) UploadImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	defer r.MultipartForm.RemoveAll()
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		dto.HandleError(w, err)
@@ -67,4 +68,24 @@ func requestHost(r *http.Request) string {
 		return forwarded
 	}
 	return strings.TrimSpace(r.Host)
+}
+
+func (h *FileHandler) UploadDocument(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseMultipartForm(16 << 20); err != nil {
+		dto.HandleError(w, err)
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	f, header, err := r.FormFile("file")
+	if err != nil {
+		dto.HandleError(w, err)
+		return
+	}
+	defer f.Close()
+	result, err := h.service.UploadDocument(r.Context(), f, header)
+	if err != nil {
+		dto.HandleError(w, err)
+		return
+	}
+	dto.WriteSuccess(w, result)
 }

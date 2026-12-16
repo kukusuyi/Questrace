@@ -1,3 +1,4 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
 import 'dart:ui' as ui;
 import 'package:questrace_flutter/core/network/api_exception.dart';
 import 'dart:convert';
@@ -22,8 +23,6 @@ class AppearanceCard extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('外观', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            const Text('选择适合你的阅读空间。'),
             const SizedBox(height: 16),
             Wrap(
               spacing: 8,
@@ -62,8 +61,8 @@ class AppearanceCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              initialValue: prefs.mode,
+            AppDropdown<String>(
+              value: prefs.mode,
               decoration: const InputDecoration(labelText: '显示模式'),
               items: const [
                 DropdownMenuItem(value: 'system', child: Text('跟随系统')),
@@ -91,8 +90,8 @@ class AppearanceCard extends ConsumerWidget {
               ),
             ],
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: prefs.material,
+            AppDropdown<String>(
+              value: prefs.material,
               decoration: const InputDecoration(labelText: '界面质感'),
               items: const [
                 DropdownMenuItem(value: 'plain', child: Text('简洁纸面')),
@@ -102,8 +101,8 @@ class AppearanceCard extends ConsumerWidget {
               onChanged: (value) => controller.update(material: value),
             ),
             const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              initialValue: prefs.font,
+            AppDropdown<String>(
+              value: prefs.font,
               decoration: const InputDecoration(labelText: '字体风格'),
               items: const [
                 DropdownMenuItem(value: 'system', child: Text('现代黑体')),
@@ -113,7 +112,6 @@ class AppearanceCard extends ConsumerWidget {
               onChanged: (value) => controller.update(font: value),
             ),
             const SizedBox(height: 12),
-            const Text('字体使用本机可用字体，缺少时自动回退。背景只保存在此设备。'),
             Wrap(
               spacing: 8,
               children: [

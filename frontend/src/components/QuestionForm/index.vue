@@ -1,40 +1,29 @@
 <template>
-    <div class="question-form-grid" :class="{ stacked }">
+    <div class="question-form-grid" :class="{ stacked: stacked || !model.source_image_url }">
         <section class="paper-card form-card">
-            <div class="section-head">
-                <h3>题目基础信息</h3>
-                <p>先写下题目，解法与分类可以稍后完善。</p>
-            </div>
-
             <el-form label-position="top">
-                <el-form-item label="题目主干">
-                    <el-input
-                        v-model="model.question_json.question_core"
-                        type="textarea"
-                        :autosize="{ minRows: 4, maxRows: 10 }"
-                        placeholder="支持普通文本与 LaTeX 混排"
-                    />
-                </el-form-item>
-
-                <el-form-item label="标准题解">
-                    <el-input
-                        v-model="model.question_json.standard_solution"
-                        type="textarea"
-                        :autosize="{ minRows: 4, maxRows: 10 }"
-                        placeholder="可以为空"
-                    />
-                </el-form-item>
-
+                <LatexEditor
+                    v-model="model.question_json.question_core"
+                    label="题目主干"
+                    :rows="4"
+                    placeholder="支持普通文本与 LaTeX 混排"
+                />
+                <QuestionStructureEditor :question="model.question_json" :image-id="model.source_image_id" :image-url="model.source_image_url" show-type @change="model.analysis_confirmed=false;model.analysis_stale=true"/>
+                <LatexEditor
+                    v-model="model.question_json.standard_solution"
+                    label="标准题解"
+                    :rows="4"
+                >
+                    <template #actions>
+                        <AISolution :question="model" />
+                    </template>
+                </LatexEditor>
                 <SolutionOCR v-model="model.question_json.standard_solution" />
-
-                <el-form-item label="错误解法 / 错误思路">
-                    <el-input
-                        v-model="model.question_json.wrong_solution"
-                        type="textarea"
-                        :autosize="{ minRows: 4, maxRows: 10 }"
-                        placeholder="可以为空，但建议保留学生原始错误过程"
-                    />
-                </el-form-item>
+                <LatexEditor
+                    v-model="model.question_json.wrong_solution"
+                    label="错误解法 / 错误思路"
+                    :rows="4"
+                />
 
                 <details class="secondary-fields" open><summary>分类与掌握状态</summary>
                 <SubjectPicker :model="model" @change="emit('chapter-change', model.chapter)" />
@@ -163,48 +152,22 @@
             </el-form>
         </section>
 
-        <details class="preview-column"><summary>展开内容预览</summary>
-            <div class="preview-stack">
-                <div class="paper-card preview-card">
-                    <div class="preview-head">题目预览</div>
-                    <LatexRenderer
-                        :content="model.question_json.question_core"
-                        allow-source-toggle
-                    />
-                </div>
-
-                <div class="paper-card preview-card">
-                    <div class="preview-head">标准题解预览</div>
-                    <LatexRenderer
-                        :content="model.question_json.standard_solution"
-                        allow-source-toggle
-                    />
-                </div>
-
-                <div class="paper-card preview-card">
-                    <div class="preview-head">错误解法预览</div>
-                    <LatexRenderer
-                        :content="model.question_json.wrong_solution"
-                        allow-source-toggle
-                    />
-                </div>
-
-                <div v-if="model.source_image_url" class="paper-card preview-card">
-                    <div class="preview-head">原始图片预览</div>
-                    <ImagePreviewer :src="model.source_image_url" />
-                </div>
-            </div>
-        </details>
+        <ImagePreviewer
+            v-if="!stacked && model.source_image_url"
+            :src="model.source_image_url"
+        />
     </div>
 </template>
 
 <script setup lang="ts">
+import QuestionStructureEditor from "@/components/QuestionStructureEditor.vue"
+import AISolution from "@/components/AISolution/index.vue";
 import {ref,watch} from 'vue'
 import {listTags} from '@/api/tag.api'
 import SubjectPicker from '@/components/SubjectPicker/index.vue'
 import SolutionOCR from '@/components/SolutionOCR/index.vue'
 import ImagePreviewer from "@/components/ImagePreviewer/index.vue";
-import LatexRenderer from "@/components/LatexRenderer/index.vue";
+import LatexEditor from "@/components/LatexEditor/index.vue";
 import type { OptionItem } from "@/types/common";
 import type { QuestionDraft } from "@/types/question";
 
@@ -246,17 +209,16 @@ watch(()=>[props.model.subject_id,props.model.course_id],async()=>{
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
     gap: 20px;
+    align-items: start;
 }
 
 .question-form-grid.stacked { grid-template-columns:minmax(0,1fr); }
 .question-form-grid > * { min-width:0; }
-.form-card,
-.preview-card {
+.form-card {
     padding: 20px;
 }
 
-.section-head h3,
-.preview-head {
+.section-head h3 {
     margin: 0;
     font-size: 20px;
 }
@@ -285,17 +247,6 @@ watch(()=>[props.model.subject_id,props.model.course_id],async()=>{
     border-top: 1px dashed var(--line-strong);
 }
 
-.preview-column,
-.preview-stack {
-    display: grid;
-    gap: 16px;
-    align-content: start;
-}
-
-.preview-head {
-    margin-bottom: 12px;
-}
-
 @media (max-width: 1080px) {
     .question-form-grid {
         grid-template-columns: 1fr;
@@ -308,6 +259,5 @@ watch(()=>[props.model.subject_id,props.model.course_id],async()=>{
     }
 }
 
-.preview-column>summary{cursor:pointer;min-height:44px;padding:12px 0;font-weight:600}
 .secondary-fields summary{cursor:pointer;min-height:44px;padding:12px 0;font-weight:600}.secondary-fields[open] summary{margin-bottom:16px}
 </style>

@@ -72,8 +72,8 @@ func TestMain(m *testing.M) {
 	}
 	cfg.Auth.EnableRegistration = true
 	cfg.App.Port = 0
-	cfg.ImageOcr.Name = "mockai"
-	cfg.ImageOcr.Model = "mock-model"
+	cfg.ImageOcr.Name = "ocr-only"
+	cfg.ImageOcr.Model = "ocr-model"
 	cfg.Models = []config.AIModelConfig{
 		{
 			Name:         "mockai",

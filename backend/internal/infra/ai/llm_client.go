@@ -146,7 +146,7 @@ func normalizeProviderConfig(cfg config.AIModelConfig) config.AIModelConfig {
 		}
 	}
 	if cfg.Model == "" && cfg.ProviderType == ProviderTypeQwen {
-		cfg.Model = "qwen3.8-flash"
+		cfg.Model = "qwen3.6-flash"
 	}
 	return cfg
 }

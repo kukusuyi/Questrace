@@ -13,14 +13,6 @@ export const useAIStore = defineStore('ai', () => {
   const loadingChapters = ref(false)
   const loadingModels = ref<Record<string, boolean>>({})
 
-  const providerOptions = computed(() =>
-    providers.value.map((item) => ({
-      label: item.configured_model
-        ? `${item.provider_name} · ${item.configured_model}`
-        : item.provider_name,
-      value: item.provider_name,
-    })),
-  )
   const chapterOptions = computed<OptionItem[]>(() =>
     chapters.value.map((item) => ({
       label: item,
@@ -46,6 +38,9 @@ export const useAIStore = defineStore('ai', () => {
       const response = await listAIModelProviders()
       providers.value = response.list
       return response.list
+    } catch (error) {
+      providers.value = []
+      throw error
     } finally {
       loadingProviders.value = false
     }
@@ -79,6 +74,7 @@ export const useAIStore = defineStore('ai', () => {
 
     try {
       const response = await listAIProviderModels(providerName)
+      if (response.provider_name !== providerName) throw new Error('模型列表与服务商不匹配')
       providerModels.value = {
         ...providerModels.value,
         [providerName]: response.list,
@@ -99,7 +95,6 @@ export const useAIStore = defineStore('ai', () => {
   return {
     providers,
     chapters,
-    providerOptions,
     chapterOptions,
     chapterOptionsWithAuto,
     loadingProviders,

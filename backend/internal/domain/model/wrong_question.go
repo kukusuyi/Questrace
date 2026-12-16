@@ -3,6 +3,8 @@ package model
 import "time"
 
 type WrongQuestion struct {
+	QuestionStructure
+	StructureChanged     bool
 	SubjectID            string
 	CourseID             string
 	ClassificationStatus string

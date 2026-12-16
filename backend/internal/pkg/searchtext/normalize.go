@@ -18,3 +18,12 @@ func Normalize(s string) string {
 		return r
 	}, s)
 }
+
+var formulaSymbols = strings.NewReplacer("−", "-", "－", "-", `\cdot`, "·", "⋅", "·")
+var simpleTrigArgument = regexp.MustCompile(`(cos|sin|tan|cot)\(([0-9]*[a-z])\)`)
+
+// NormalizeFormula keeps grouping for expressions such as cos(x+y).
+func NormalizeFormula(s string) string {
+	s = Normalize(formulaSymbols.Replace(s))
+	return simpleTrigArgument.ReplaceAllString(s, "$1$2")
+}

@@ -4,8 +4,8 @@
  <el-alert v-if="error" :title="error" type="error" :closable="false"/>
  <el-skeleton v-if="loading" :rows="4" animated/>
  <template v-else-if="session">
- <section class="paper-card review-panel"><p>已完成 {{done}} / {{session.items.length}} 题 · 进度自动保存</p><el-progress :percentage="Math.round(done/session.items.length*100)"/><el-button @click="print">导出本卷 PDF</el-button>
- <template v-if="current"><h3>第 {{session.items.indexOf(current)+1}} 题</h3><ClassificationBadge :item="current"/><LatexRenderer :content="current.question_core"/><img v-if="current.source_image_url" class="source-image" :src="current.source_image_url" alt="题目原图"/>
+ <section class="paper-card review-panel"><p>已完成 {{done}} / {{session.items.length}} 题 · 进度自动保存</p><el-progress :percentage="session.items.length ? Math.round(done/session.items.length*100) : 0"/><el-button @click="print">导出本卷 PDF</el-button>
+ <template v-if="current"><h3>第 {{session.items.indexOf(current)+1}} 题</h3><ClassificationBadge :item="current"/><QuestionContent :question="current"/><details v-if="current.source_image_url"><summary>查看原图</summary><img class="source-image" :src="current.source_image_url" alt="题目原图"/></details>
  <el-button v-if="!revealed" type="primary" @click="revealed=true">完成思考，查看答案</el-button>
  <template v-else><h3>答案与解析</h3><LatexRenderer :content="current.standard_solution||'暂无标准答案，请结合自己的解题过程自评。'"/><el-input v-model="note" type="textarea" placeholder="复习笔记（可选）" maxlength="10000" aria-label="复习笔记"/><div class="review-actions"><el-button v-for="(label,value) in results" :key="value" :disabled="busy" @click="submit(value)">{{label}}</el-button></div></template>
  </template><template v-else><el-result icon="success" title="本次练习已完成" sub-title="下次复习已根据自评结果安排。"/><div v-for="item in session.items" :key="item.question_id" class="session-row"><RouterLink v-if="!item.deleted" :to="`/questions/${item.question_id}`">题目 {{item.question_id}}</RouterLink><span>{{item.deleted?'题目已删除':results[item.result as keyof typeof results]}}</span></div></template>
@@ -19,9 +19,10 @@
 </div>
 </template>
 <script setup lang="ts">
+import QuestionContent from "@/components/QuestionContent.vue"
 import ClassificationBadge from "@/components/ClassificationBadge/index.vue"
 import SubjectPicker from "@/components/SubjectPicker/index.vue";
-import {computed,reactive,ref,watch} from 'vue'
+import {computed,onBeforeUnmount,reactive,ref,watch} from 'vue'
 import {useRoute,useRouter,RouterLink} from 'vue-router'
 import {ElMessage} from 'element-plus'
 import LatexRenderer from '@/components/LatexRenderer/index.vue'
@@ -34,12 +35,75 @@ const summary=ref<ReviewSummary>({due:0,sessions:[]}),history=ref<ReviewHistory[
 const form=reactive({subject:'',subject_id:'',course_id:'',chapter:'',tag_ids:[] as number[],mastery_status:'',count:10})
 const mastery={unmastered:'未掌握',learning:'学习中',mastered:'已掌握'},results={forgot:'不会',partial:'模糊',correct:'会了'}
 const current=computed(()=>session.value?.items.find(i=>!i.result&&!i.deleted)),done=computed(()=>session.value?.items.filter(i=>i.result||i.deleted).length||0)
-let submissionID=''
-watch(()=>current.value?.question_id,()=>{revealed.value=false;note.value='';submissionID=globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`})
-async function load(){loading.value=true;error.value='';try{session.value=null;if(route.query.session)session.value=await getReview(Number(route.query.session));else [summary.value,history.value]=await Promise.all([reviewSummary(),reviewHistory()])}catch(e){error.value=getErrorMessage(e,'复习加载失败')}finally{loading.value=false}}
-watch(()=>route.query.session,load,{immediate:true})
-async function create(){busy.value=true;try{const s=await createReview(form);if(s.items.length<form.count)ElMessage.info(`符合条件的题目共 ${s.items.length} 道，已全部加入`);await router.push({path:'/reviews',query:{session:s.id}})}catch(e){error.value=getErrorMessage(e,'组卷失败')}finally{busy.value=false}}
-async function submit(result:string){if(!session.value||!current.value)return;busy.value=true;error.value='';try{const outcome=await submitReview(session.value.id,{question_id:current.value.question_id,submission_id:submissionID,result,note:note.value});current.value.result=result;ElMessage.success(`${mastery[outcome.mastery_status as keyof typeof mastery]} · 下次复习 ${new Date(outcome.due_at*1000).toLocaleDateString()}`)}catch(e){error.value=getErrorMessage(e,'提交失败，可重试或返回刷新')}finally{busy.value=false}}
+let submissionID = '';
+let routeVersion = 0;
+watch(() => current.value?.question_id, () => {
+  revealed.value = false;
+  note.value = '';
+  submissionID = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}, { flush: 'sync' });
+async function load(rawSession: unknown) {
+  const version = ++routeVersion;
+  loading.value = true;
+  busy.value = false;
+  error.value = '';
+  session.value = null;
+  try {
+    if (rawSession !== undefined) {
+      const id = typeof rawSession === 'string' && /^\d+$/.test(rawSession) ? Number(rawSession) : 0;
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        error.value = '无法打开这份复习。请从复习列表重新进入。';
+        [summary.value, history.value] = [{ due: 0, sessions: [] }, []];
+        return;
+      }
+      const next = await getReview(id);
+      if (version === routeVersion) session.value = next;
+    } else {
+      const [nextSummary, nextHistory] = await Promise.all([reviewSummary(), reviewHistory()]);
+      if (version === routeVersion) [summary.value, history.value] = [nextSummary, nextHistory];
+    }
+  } catch (e) {
+    if (version === routeVersion) error.value = getErrorMessage(e, '复习加载失败');
+  } finally {
+    if (version === routeVersion) loading.value = false;
+  }
+}
+watch(() => route.query.session, load, { immediate: true, flush: 'sync' });
+onBeforeUnmount(() => { ++routeVersion; });
+async function create() {
+  if (busy.value) return;
+  const version = routeVersion;
+  const input = { ...form, tag_ids: [...form.tag_ids] };
+  busy.value = true;
+  error.value = '';
+  try {
+    const next = await createReview(input);
+    if (version !== routeVersion) return;
+    if (next.items.length < input.count) ElMessage.info(`符合条件的题目共 ${next.items.length} 道，已全部加入`);
+    await router.push({ path: '/reviews', query: { session: next.id } });
+  } catch (e) {
+    if (version === routeVersion) error.value = getErrorMessage(e, '组卷失败');
+  } finally {
+    if (version === routeVersion) busy.value = false;
+  }
+}
+async function submit(result: string) {
+  const review = session.value, item = current.value;
+  if (busy.value || !review || !item) return;
+  const version = routeVersion;
+  busy.value = true;
+  error.value = '';
+  try {
+    const outcome = await submitReview(review.id, { question_id: item.question_id, submission_id: submissionID, result, note: note.value });
+    if (version !== routeVersion) return;
+    item.result = result;
+    ElMessage.success(`${mastery[outcome.mastery_status as keyof typeof mastery]} · 下次复习 ${new Date(outcome.due_at * 1000).toLocaleDateString()}`);
+  } catch (e) {
+    if (version === routeVersion) error.value = getErrorMessage(e, '提交失败，可重试或返回刷新');
+  } finally {
+    if (version === routeVersion) busy.value = false;
+  }
+}
 function print(){if(session.value)window.open(buildQuestionExportPrintURL(session.value.items.filter(i=>!i.deleted).map(i=>i.question_id),'questions_only'),'_blank','noopener,noreferrer')}
 </script>
 <style scoped>

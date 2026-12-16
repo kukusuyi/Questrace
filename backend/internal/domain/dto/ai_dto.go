@@ -1,5 +1,7 @@
 package dto
 
+import "github.com/kukusuyi/Questrace/backend/internal/domain/model"
+
 type AnalyzeWrongQuestionRequest struct {
 	SubjectID        string   `json:"subject_id"`
 	Subject          string   `json:"subject"`
@@ -31,6 +33,7 @@ type AnalyzeWrongQuestionResponse struct {
 type AIProviderItem struct {
 	ProviderName    string `json:"provider_name"`
 	ProviderType    string `json:"provider_type"`
+	BaseURL         string `json:"base_url"`
 	ConfiguredModel string `json:"configured_model"`
 }
 
@@ -49,4 +52,22 @@ type AIProviderModelListResponse struct {
 
 type AIChapterListResponse struct {
 	List []string `json:"list"`
+}
+
+// SolveQuestionRequest contains only the question and optional model selection.
+// Generating a candidate does not change a stored question or confirm an answer.
+type SolveQuestionRequest struct {
+	Figures         []model.Figure `json:"figures,omitempty"`
+	QuestionCore    string         `json:"question_core"`
+	QuestionType    string         `json:"question_type"`
+	Options         []string       `json:"options"`
+	ReferenceAnswer string         `json:"reference_answer"`
+	Subject         string         `json:"subject"`
+	ProviderName    string         `json:"provider_name"`
+	ModelName       string         `json:"model_name"`
+}
+
+type SolveQuestionResponse struct {
+	ReferenceAnswer  string `json:"reference_answer"`
+	StandardSolution string `json:"standard_solution"`
 }

@@ -76,6 +76,9 @@ func (s *QuestionService) Create(ctx context.Context, req dto.CreateWrongQuestio
 		UpdatedAt: now,
 	}
 
+	if err := s.applyStructure(ctx, &question, req.QuestionJSON.QuestionStructure); err != nil {
+		return dto.CreateWrongQuestionResponse{}, err
+	}
 	if err := s.Subjects.Apply(ctx, &question, req.SubjectID, req.CourseID, req.Chapter); err != nil {
 		return dto.CreateWrongQuestionResponse{}, err
 	}
@@ -173,17 +176,18 @@ func (s *QuestionService) GetDetail(ctx context.Context, id int64) (dto.Question
 	}
 
 	return dto.QuestionDetail{
-		QuestionID:       question.ID,
-		QuestionCore:     question.QuestionCore,
-		StandardSolution: question.StandardSolution,
-		WrongSolution:    question.WrongSolution,
-		SemanticSummary:  question.SemanticSummary,
-		MistakeSummary:   question.MistakeSummary,
-		SourceType:       question.SourceType,
-		SourceImageID:    question.SourceImageID,
-		SourceImageURL:   question.SourceImageURL,
-		Subject:          question.Subject,
-		SubjectID:        question.SubjectID, CourseID: question.CourseID, ClassificationStatus: question.ClassificationStatus, AnalysisStale: question.AnalysisStale, Revision: question.Revision,
+		QuestionStructure: question.QuestionStructure,
+		QuestionID:        question.ID,
+		QuestionCore:      question.QuestionCore,
+		StandardSolution:  question.StandardSolution,
+		WrongSolution:     question.WrongSolution,
+		SemanticSummary:   question.SemanticSummary,
+		MistakeSummary:    question.MistakeSummary,
+		SourceType:        question.SourceType,
+		SourceImageID:     question.SourceImageID,
+		SourceImageURL:    question.SourceImageURL,
+		Subject:           question.Subject,
+		SubjectID:         question.SubjectID, CourseID: question.CourseID, ClassificationStatus: question.ClassificationStatus, AnalysisStale: question.AnalysisStale, Revision: question.Revision,
 		Chapter:         question.Chapter,
 		Tags:            toTagGroups(question.Tags),
 		DifficultyLevel: question.DifficultyLevel,
@@ -213,17 +217,28 @@ func (s *QuestionService) Export(ctx context.Context, ids []int64) ([]dto.Questi
 			return nil, err
 		}
 
-		items = append(items, dto.QuestionExportItem{
-			QuestionID:       question.ID,
-			QuestionCore:     question.QuestionCore,
-			StandardSolution: question.StandardSolution,
-			WrongSolution:    question.WrongSolution,
-			SemanticSummary:  question.SemanticSummary,
-			MistakeSummary:   question.MistakeSummary,
-			SourceType:       question.SourceType,
-			SourceImageURL:   question.SourceImageURL,
-			Subject:          question.Subject,
-			SubjectID:        question.SubjectID, CourseID: question.CourseID, ClassificationStatus: question.ClassificationStatus, AnalysisStale: question.AnalysisStale, Revision: question.Revision,
+		urls := map[int64]string{}
+		for _, region := range question.Regions {
+			if len(region.Figures) > 0 && urls[region.FileID] == "" {
+				url, err := s.fileService.OwnedImageURL(ctx, region.FileID)
+				if err != nil {
+					return nil, err
+				}
+				urls[region.FileID] = url
+			}
+		}
+		items = append(items, dto.QuestionExportItem{FigureURLs: urls,
+			QuestionStructure: question.QuestionStructure,
+			QuestionID:        question.ID,
+			QuestionCore:      question.QuestionCore,
+			StandardSolution:  question.StandardSolution,
+			WrongSolution:     question.WrongSolution,
+			SemanticSummary:   question.SemanticSummary,
+			MistakeSummary:    question.MistakeSummary,
+			SourceType:        question.SourceType,
+			SourceImageURL:    question.SourceImageURL,
+			Subject:           question.Subject,
+			SubjectID:         question.SubjectID, CourseID: question.CourseID, ClassificationStatus: question.ClassificationStatus, AnalysisStale: question.AnalysisStale, Revision: question.Revision,
 			Chapter:         question.Chapter,
 			Tags:            toTagGroups(question.Tags),
 			DifficultyLevel: question.DifficultyLevel,
@@ -269,7 +284,10 @@ func (s *QuestionService) Update(ctx context.Context, id int64, req dto.UpdateWr
 	if req.SubjectID == "" && oldSubjectID == "" && oldStatus == "legacy_pending" {
 		current.ClassificationStatus = oldStatus
 	}
-	current.AnalysisStale = current.AnalysisStale || oldSubjectID != current.SubjectID || oldCourseID != current.CourseID || oldChapter != current.Chapter || current.QuestionCore != strings.TrimSpace(req.QuestionJSON.QuestionCore) || current.WrongSolution != strings.TrimSpace(req.QuestionJSON.WrongSolution)
+	if err := s.applyStructure(ctx, &current, req.QuestionJSON.QuestionStructure); err != nil {
+		return dto.UpdateWrongQuestionResponse{}, err
+	}
+	current.AnalysisStale = current.StructureChanged || current.AnalysisStale || oldSubjectID != current.SubjectID || oldCourseID != current.CourseID || oldChapter != current.Chapter || current.QuestionCore != strings.TrimSpace(req.QuestionJSON.QuestionCore) || current.WrongSolution != strings.TrimSpace(req.QuestionJSON.WrongSolution)
 	if req.AnalysisConfirmed {
 		current.AnalysisStale = false
 	}
@@ -386,9 +404,7 @@ func (s *QuestionService) similarByBase(ctx context.Context, base model.WrongQue
 	if err := validator.AllowEnum(vectorType, "vector_type", enum.IsValidVectorType); err != nil {
 		return dto.SimilarQuestionResponse{}, err
 	}
-	if vectorType == "" {
-		vectorType = string(enum.VectorTypeSemantic)
-	}
+	vectorType = string(enum.NormalizeVectorType(vectorType))
 
 	searchResults, err := s.vectorService.Search(base, vectorType, limit, useTagFilter)
 	if err != nil {
@@ -402,24 +418,26 @@ func (s *QuestionService) similarByBase(ctx context.Context, base model.WrongQue
 			continue
 		}
 
-		matchedTags := overlapTags(base.Tags, candidate.Tags)
-		if base.AnalysisStale || candidate.AnalysisStale {
-			matchedTags = []string{}
-		}
+		matchedTags := item.Match.names
 		if useTagFilter && len(matchedTags) == 0 {
 			continue
 		}
-
+		similarity := "tag"
+		reason := item.Match.reason()
+		if item.HasVector {
+			similarity = string(enum.VectorTypeMistake)
+			reason = "错误模式相似"
+		}
 		results = append(results, dto.SimilarQuestionItem{
 			SubjectID: candidate.SubjectID, Subject: candidate.Subject, CourseID: candidate.CourseID, Chapter: candidate.Chapter, ClassificationStatus: candidate.ClassificationStatus,
 			QuestionID:     candidate.ID,
 			Score:          item.Score,
-			SimilarityType: similarityType(useTagFilter, vectorType, matchedTags),
+			SimilarityType: similarity,
 			QuestionCore:   candidate.QuestionCore,
 			SourceImageID:  candidate.SourceImageID,
 			SourceImageURL: candidate.SourceImageURL,
-			MatchedTags:    matchedTags,
-			Reason:         buildSimilarityReason(matchedTags, vectorType),
+			MatchedTags:    append([]string{}, matchedTags...),
+			Reason:         reason,
 			Tags:           toTagGroups(candidate.Tags),
 		})
 	}
@@ -427,7 +445,9 @@ func (s *QuestionService) similarByBase(ctx context.Context, base model.WrongQue
 	status := "ready"
 	if len(results) == 0 {
 		status = "no_matches"
-		if s.vectorService.Local.IndexPending(base) {
+		if vectorType == string(enum.VectorTypeMistake) && strings.TrimSpace(base.WrongSolution) == "" {
+ status = "missing_solution"
+ } else if s.vectorService.Local.IndexPending(base) {
 			status = "indexing"
 		}
 	}
@@ -502,53 +522,6 @@ func toTagGroups(tags model.TagCollections) dto.TagGroups {
 		Method:          append([]string{}, tags.Method...),
 		MistakeReason:   append([]string{}, tags.MistakeReason...),
 	}
-}
-
-func overlapTags(a, b model.TagCollections) []string {
-	index := make(map[string]struct{})
-	for _, group := range [][]string{a.KnowledgePoints, a.ProblemType, a.Method, a.MistakeReason} {
-		for _, item := range group {
-			index[item] = struct{}{}
-		}
-	}
-
-	matched := make([]string, 0)
-	for _, group := range [][]string{b.KnowledgePoints, b.ProblemType, b.Method, b.MistakeReason} {
-		for _, item := range group {
-			if _, ok := index[item]; ok && !containsString(matched, item) {
-				matched = append(matched, item)
-			}
-		}
-	}
-
-	return matched
-}
-
-func similarityType(useTagFilter bool, vectorType string, matchedTags []string) string {
-	if useTagFilter && len(matchedTags) > 0 {
-		return "hybrid"
-	}
-	return vectorType
-}
-
-func buildSimilarityReason(matchedTags []string, vectorType string) string {
-	if len(matchedTags) > 0 {
-		return "命中相同标签：" + strings.Join(matchedTags, "、")
-	}
-	if vectorType == string(enum.VectorTypeMistake) {
-		return "根据错因摘要进行了近似匹配"
-	}
-	return "根据题目语义摘要进行了近似匹配"
-}
-
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-
-	return false
 }
 
 func uniquePositiveIDs(ids []int64) []int64 {

@@ -1,8 +1,10 @@
+import {ElMessageBox} from 'element-plus'
 import axios, { AxiosError } from 'axios'
 import { getErrorMessage } from '@/utils/error'
 
 import type { ApiEnvelope } from '@/types/common'
-import { clearAuthState, getAuthToken } from '@/utils/auth'
+import {desktopToken,isRelay,configVersion} from '@/relay'
+import { expireSession, getAuthToken, getStoredAuthUser } from '@/utils/auth'
 
 const DEV_DEFAULT_API_BASE_URL = 'http://localhost:8080'
 
@@ -66,7 +68,17 @@ const client = axios.create({
   timeout: 30000,
 })
 
-client.interceptors.request.use((config) => {
+client.interceptors.request.use(async (config) => {
+  if(desktopToken() && config.url?.startsWith('/api/v1/')){
+    config.headers['X-Desktop-Token']=desktopToken()
+    if(isRelay.value && config.method!=='get' && config.url.startsWith('/api/v1/admin/')){
+      const modifying=['/api/v1/admin/settings','/api/v1/admin/users'].includes(config.url)
+      const {value}=await ElMessageBox.prompt(modifying?'提交将修改云端及所有已授权电脑的配置。请输入管理员密码。':'请输入管理员密码验证身份。','验证云端管理员',{inputType:'password',inputValidator:v=>!!v,confirmButtonText:modifying?'确认提交':'验证',cancelButtonText:'取消'})
+      const raw=JSON.stringify({Username:getStoredAuthUser()?.username,Password:value})
+      config.headers['X-Relay-Verify']=encodeURIComponent(raw)
+      config.headers['X-Relay-Version']=configVersion
+    }
+  }
   const token = getAuthToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
@@ -90,13 +102,8 @@ client.interceptors.response.use(
     return response
   },
   (error: AxiosError<ApiEnvelope<unknown>>) => {
-    if (error.response?.status === 401) {
-      clearAuthState()
-      const path = window.location.pathname
-      if (!path.startsWith('/auth')) {
-        const redirect = `${path}${window.location.search}`
-        window.location.href = `/auth?redirect=${encodeURIComponent(redirect)}`
-      }
+    if (error.response?.status === 401 && error.response.data?.code === 40100) {
+      expireSession(error.config?.headers?.Authorization)
     }
 
     return Promise.reject(new Error(getErrorMessage(error)))

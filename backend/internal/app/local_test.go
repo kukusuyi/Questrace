@@ -76,7 +76,7 @@ func TestLocalFirstSetupAndCRUD(t *testing.T) {
 	if code != 403 {
 		t.Fatal("non-admin settings allowed")
 	}
-	q := map[string]any{"subject": "考研数学", "subject_id": "math_grad", "source_type": "manual", "question_json": map[string]string{"question_core": "1+1?"}, "semantic_summary": "", "mastery_status": "unmastered", "tags": map[string]any{}}
+	q := map[string]any{"subject": "考研数学", "subject_id": "math_grad", "source_type": "manual", "question_json": map[string]string{"question_core": "1+1?", "wrong_solution": "1+1=3"}, "semantic_summary": "", "mastery_status": "unmastered", "tags": map[string]any{}}
 	code, res = request(t, rt, "POST", "/api/v1/wrong-questions", admin, q)
 	if code != 200 {
 		t.Fatalf("create without models: %d %v", code, res)
@@ -97,7 +97,7 @@ func TestLocalFirstSetupAndCRUD(t *testing.T) {
 	if code != 200 || len(res["data"].(map[string]any)) != 0 {
 		t.Fatal("cross-user jobs")
 	}
-	code, _ = request(t, rt, "POST", "/api/v1/wrong-questions/1/similar", admin, map[string]any{"vector_type": "semantic"})
+	code, _ = request(t, rt, "POST", "/api/v1/wrong-questions/1/similar", admin, map[string]any{"vector_type": "mistake"})
 	if code != 503 {
 		t.Fatalf("missing embedding status: %d", code)
 	}

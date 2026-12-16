@@ -1,3 +1,4 @@
+import '../../shared/widgets/question_structure.dart';
 import '../../shared/widgets/subject_picker.dart';
 import '../../shared/widgets/solution_ocr_button.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import '../../shared/models/common_models.dart';
 import '../../shared/widgets/latex_review_field.dart';
 import '../../shared/widgets/remote_image_card.dart';
 import '../question_create/question_draft_controller.dart';
+import '../study/study_repository.dart';
 import 'question_flow_service.dart';
 
 class OcrReviewPage extends ConsumerStatefulWidget {
@@ -21,16 +23,14 @@ class OcrReviewPage extends ConsumerStatefulWidget {
 }
 
 class _OcrReviewPageState extends ConsumerState<OcrReviewPage> {
+  Map<String, dynamic> _structure = const {};
   final _questionCoreController = TextEditingController();
   final _standardSolutionController = TextEditingController();
   final _wrongSolutionController = TextEditingController();
   bool _hydrated = false;
   bool _submitting = false;
 
-  @override
-  void initState() {
-    super.initState();
-  }
+  bool _recovering = false;
 
   @override
   void dispose() {
@@ -82,6 +82,7 @@ class _OcrReviewPageState extends ConsumerState<OcrReviewPage> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                  if (_recovering) const LinearProgressIndicator(),
                   if ((draft.ocrContext?.uncertainParts ?? const <String>[])
                       .isNotEmpty) ...[
                     const SizedBox(height: 12),
@@ -103,6 +104,17 @@ class _OcrReviewPageState extends ConsumerState<OcrReviewPage> {
                     onChanged: (_) => _persistDraft(),
                   ),
                   const SizedBox(height: 12),
+                  QuestionParts(
+                    value: _structure,
+                    recoveryCore: _recovering ? null : _questionCoreController,
+                    imageId: draft.sourceImageId,
+                    imageUrl: draft.sourceImageUrl,
+                    showType: true,
+                    onChanged: (next) {
+                      setState(() => _structure = next);
+                      _persistDraft();
+                    },
+                  ),
                   LatexReviewField(
                     title: '标准解',
                     controller: _standardSolutionController,
@@ -167,6 +179,7 @@ class _OcrReviewPageState extends ConsumerState<OcrReviewPage> {
       subject: draft.subject,
       chapter: draft.chapter,
       questionJson: QuestionJson(
+        structure: _structure,
         questionCore: _questionCoreController.text,
         standardSolution: _standardSolutionController.text,
         wrongSolution: _wrongSolutionController.text,
@@ -183,10 +196,59 @@ class _OcrReviewPageState extends ConsumerState<OcrReviewPage> {
       return;
     }
 
+    _structure = draft.questionJson.structure;
     _questionCoreController.text = draft.questionJson.questionCore;
     _standardSolutionController.text = draft.questionJson.standardSolution;
     _wrongSolutionController.text = draft.questionJson.wrongSolution;
     _hydrated = true;
+    final id = draft.sourceImageId ?? 0;
+    if (recoverableStem(draft.questionJson, id) != null) {
+      _recovering = true;
+      _restoreGraphs(draft, id);
+    }
+  }
+
+  Future<void> _restoreGraphs(QuestionDraft draft, int id) async {
+    try {
+      final result = await recoverGraphChoices(
+        ref.read(studyRepositoryProvider),
+        draft.questionJson,
+        id,
+        draft.sourceImageUrl,
+      );
+      if (result == null ||
+          !mounted ||
+          _submitting ||
+          ref.read(questionDraftControllerProvider)?.questionJson !=
+              draft.questionJson ||
+          _questionCoreController.text != draft.questionJson.questionCore ||
+          _structure != draft.questionJson.structure) {
+        return;
+      }
+      _questionCoreController.text = result.questionCore;
+      _structure = result.structure;
+      final warnings = draft.ocrContext?.uncertainParts ?? const <String>[];
+      ref
+          .read(questionDraftControllerProvider.notifier)
+          .setOcrResult(
+            questionJson: result,
+            ocrContext: OcrContext(
+              uncertainParts: [
+                for (final item in warnings)
+                  if (item != '未定位到配图，请核对原图' &&
+                      !RegExp(r'^选项 [A-D] 缺失或不清晰，请核对$').hasMatch(item))
+                    item,
+                '已恢复题图和四张选项图，请核对顺序',
+              ],
+              ocrConfidence:
+                  draft.ocrContext?.ocrConfidence ?? OcrConfidence.medium,
+            ),
+          );
+    } catch (_) {
+      // Keep the original OCR and the manual recovery action available offline.
+    } finally {
+      if (mounted) setState(() => _recovering = false);
+    }
   }
 
   void _persistDraft() {
@@ -201,6 +263,7 @@ class _OcrReviewPageState extends ConsumerState<OcrReviewPage> {
           subject: draft.subject,
           chapter: draft.chapter,
           questionJson: QuestionJson(
+            structure: _structure,
             questionCore: _questionCoreController.text.trim(),
             standardSolution: _standardSolutionController.text.trim(),
             wrongSolution: _wrongSolutionController.text.trim(),
@@ -225,6 +288,12 @@ class _OcrReviewPageState extends ConsumerState<OcrReviewPage> {
     }
 
     _persistDraft();
+    final ready = await confirmSolutionForAnalysis(context, ref, (solution) {
+      _standardSolutionController.text = solution;
+
+      _persistDraft();
+    });
+    if (!mounted || !ready) return;
 
     setState(() {
       _submitting = true;

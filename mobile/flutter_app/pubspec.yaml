@@ -2,7 +2,7 @@ name: questrace_flutter
 description: 题迹 Questrace mobile client built with Flutter.
 publish_to: "none"
 
-version: 2.1.2+21200
+version: 2.2.1+22100
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
@@ -11,6 +11,7 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
+  crypto: ^3.0.7
   dio: ^5.7.0
   device_info_plus: ^11.2.1
   flutter_math_fork:
@@ -26,11 +27,15 @@ dependencies:
   shared_preferences: ^2.3.2
   url_launcher: ^6.3.1
   nsd: ^5.0.1
+  pdfrx: ^2.2.24
+  sqflite: ^2.4.2
+  file_picker: ^10.0.0
 
 dev_dependencies:
   flutter_lints: ^4.0.0
   flutter_test:
     sdk: flutter
+  sqflite_common_ffi: ^2.3.7
 
 flutter:
   uses-material-design: true

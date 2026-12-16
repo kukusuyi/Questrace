@@ -1,5 +1,7 @@
 package dto
 
+import "github.com/kukusuyi/Questrace/backend/internal/domain/model"
+
 type OCRWrongQuestionRequest struct {
 	Purpose  string `json:"purpose,omitempty"` // question (default) or solution; solution never rewrites the question.
 	ImageURL string `json:"image_url"`
@@ -12,9 +14,11 @@ type OCRContext struct {
 }
 
 type OCRWrongQuestionResponse struct {
-	QuestionCore     string   `json:"question_core"`
-	StandardSolution string   `json:"standard_solution"`
-	WrongSolution    string   `json:"wrong_solution"`
-	OCRConfidence    string   `json:"ocr_confidence"`
-	UncertainParts   []string `json:"uncertain_parts"`
+	model.QuestionStructure
+	Figures          []model.Figure `json:"figures,omitempty"`
+	QuestionCore     string         `json:"question_core"`
+	StandardSolution string         `json:"standard_solution"`
+	WrongSolution    string         `json:"wrong_solution"`
+	OCRConfidence    string         `json:"ocr_confidence"`
+	UncertainParts   []string       `json:"uncertain_parts"`
 }

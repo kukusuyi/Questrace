@@ -157,3 +157,30 @@ func TestParseOCRResultReclassifiesWrongSolutionWhenModelWritesCorrectnessAnalys
 		t.Fatalf("unexpected uncertain_part = %q", result.UncertainParts[0])
 	}
 }
+
+func TestParseOCRResultNormalizesLiteralNewlinesAndPreservesLatex(t *testing.T) {
+	raw := `{
+  "question_core": "题目\\n第二行",
+  "standard_solution": "步骤一\\r\\n步骤二，$\\rho > 0$",
+  "wrong_solution": "错解\\n第二行",
+  "uncertain_parts": ["提示\\n第二行"],
+  "ocr_confidence": "high"
+}`
+
+	result, err := parseOCRResult(raw)
+	if err != nil {
+		t.Fatalf("parse ocr result: %v", err)
+	}
+	if result.QuestionCore != "题目\n第二行" {
+		t.Fatalf("question_core = %q", result.QuestionCore)
+	}
+	if result.StandardSolution != "步骤一\n步骤二，"+`$\rho > 0$` {
+		t.Fatalf("standard_solution = %q", result.StandardSolution)
+	}
+	if result.WrongSolution != "错解\n第二行" {
+		t.Fatalf("wrong_solution = %q", result.WrongSolution)
+	}
+	if len(result.UncertainParts) != 1 || result.UncertainParts[0] != "提示\n第二行" {
+		t.Fatalf("uncertain_parts = %#v", result.UncertainParts)
+	}
+}

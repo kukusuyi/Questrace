@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"github.com/kukusuyi/Questrace/backend/internal/discovery"
 	v1 "github.com/kukusuyi/Questrace/backend/internal/http/handler/v1"
-	"github.com/kukusuyi/Questrace/backend/internal/pkg/buildinfo"
+	"github.com/kukusuyi/Questrace/backend/internal/relay"
 	"golang.org/x/crypto/bcrypt"
 	"io"
 	"io/fs"
@@ -37,6 +37,11 @@ import (
 )
 
 type LocalRuntime struct {
+	desktop     *Desktop
+	replica     *replica
+	enrollMu    sync.Mutex
+	store       *relay.Store
+	files       *relay.Files
 	mu          sync.RWMutex
 	setupMu     sync.Mutex
 	cfg         config.Config
@@ -56,7 +61,7 @@ func NewLocal(cfg config.Config, logger *slog.Logger) (*LocalRuntime, error) {
 	// A settings write may outlive a process interrupted before jobs are requeued.
 	// Reconcile persisted vectors on every startup so that restart repairs that gap.
 	key := cfg.EmbeddingModel.ProviderType + "|" + strings.TrimRight(cfg.EmbeddingModel.BaseURL, "/") + "|" + cfg.EmbeddingModel.Model
-	if _, err = db.Exec("UPDATE vector_job SET revision=revision+1,status='pending',next_attempt=0 WHERE question_id IN (SELECT question_id FROM local_vector WHERE model<>?)", key); err != nil {
+	if _, err = db.Exec("UPDATE vector_job SET revision=revision+1,status='pending',next_attempt=0 WHERE question_id IN (SELECT question_id FROM local_vector WHERE format_version<? OR ((SELECT slot FROM sync_node)<=0 AND model<>?))", service.MistakeVectorVersion, key); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -65,10 +70,20 @@ func NewLocal(cfg config.Config, logger *slog.Logger) (*LocalRuntime, error) {
 		db.Close()
 		return nil, err
 	}
-	return &LocalRuntime{cfg: cfg, DB: db, api: api, logger: logger}, nil
+	store, err := relay.Open(db)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &LocalRuntime{store: store, files: &relay.Files{DB: db, Root: cfg.File.Root}, cfg: cfg, DB: db, api: api, logger: logger}, nil
 }
 func (s *LocalRuntime) Config() config.Config { s.mu.RLock(); defer s.mu.RUnlock(); return s.cfg }
 func (s *LocalRuntime) RunWorker(ctx context.Context) {
+	if s.replica != nil {
+		s.replica.run(ctx)
+		return
+	}
+	go (service.StudyService{DB: s.DB, Config: s.Config}).Run(ctx)
 	(&service.LocalVector{DB: s.DB, Config: func() config.EmbeddingModelConfig { return s.Config().EmbeddingModel }}).Run(ctx)
 }
 func (s *LocalRuntime) NeedsSetup() bool {
@@ -79,9 +94,12 @@ func fail(w http.ResponseWriter, status int, message string) {
 	dto.HandleError(w, apperrors.New(status, status*100, message))
 }
 func (s *LocalRuntime) user(r *http.Request) (model.User, error) {
-	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if token == "" {
-		token = session.Read(r)
+	token := authToken(r)
+	if s.replica != nil {
+		var n int
+		if s.DB.QueryRow("SELECT 1 FROM sync_session WHERE token_hash=? AND expires>unixepoch()", digest(token)).Scan(&n) != nil {
+			return model.User{}, fmt.Errorf("inactive session")
+		}
 	}
 	cfg := s.Config()
 	repo := repository.NewSQLiteUserRepository(s.DB)
@@ -112,7 +130,35 @@ func (s *LocalRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		w.Header().Set("Cache-Control", "no-store")
-		r.Body = http.MaxBytesReader(w, r.Body, 24*1024*1024)
+		limit := int64(24 * 1024 * 1024)
+		if r.URL.Path == "/api/v1/files/documents" {
+			limit = 100 * 1024 * 1024
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/v1/sync/v1/") {
+		s.upstream(w, r)
+		return
+	}
+	if r.URL.Path == "/api/v1/desktop/mode" {
+		s.mode(w, r)
+		return
+	}
+	if s.desktop != nil && s.desktop.state.Mode == "choose" && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/v1/system/status" {
+		fail(w, 403, "请在电脑上选择运行模式")
+		return
+	}
+	if s.replica != nil {
+		if !localPeer(r) && r.TLS == nil && r.URL.Path != "/api/v1/system/status" {
+			fail(w, 426, "请升级手机客户端后配对")
+			return
+		}
+		if s.replica.gate(w, r) {
+			return
+		}
+		if r.Method != "GET" && r.Method != "HEAD" {
+			defer s.replica.wake()
+		}
 	}
 	switch r.URL.Path {
 	case "/api/v1/updates/latest", "/api/v1/mobile/latest-version":
@@ -132,8 +178,7 @@ func (s *LocalRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 405, "Method not allowed")
 			return
 		}
-		cfg := s.Config()
-		dto.WriteSuccess(w, map[string]any{"version": buildinfo.Version, "setup_required": s.NeedsSetup(), "registration_enabled": cfg.Auth.EnableRegistration, "ocr_enabled": cfg.ImageOcr.APIKey != "", "ai_enabled": len(cfg.Models) > 0, "embedding_enabled": cfg.EmbeddingModel.APIKey != "", "urls": s.addresses(), "discovery": s.discoveryStatus()})
+		s.status(w, r)
 		return
 	case "/api/v1/system/setup":
 		s.setup(w, r)
@@ -198,6 +243,13 @@ func (s *LocalRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" || strings.HasPrefix(r.URL.Path, "/docs") {
+		if s.replica != nil && modelPath(r.URL.Path) {
+			if worker := s.replica.models(); worker != nil {
+				r.ContentLength = -1
+				worker.proxy.ServeHTTP(w, r)
+				return
+			}
+		}
 		s.mu.RLock()
 		h := s.api
 		s.mu.RUnlock()
@@ -347,6 +399,10 @@ type settings struct {
 }
 
 func (s *LocalRuntime) admin(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/v1/admin/relay/devices" && s.desktop == nil {
+		s.devices(w, r)
+		return
+	}
 	if r.URL.Path == "/api/v1/admin/settings/models" {
 		s.probeModels(w, r)
 		return
@@ -419,6 +475,13 @@ func (s *LocalRuntime) admin(w http.ResponseWriter, r *http.Request) {
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
 	cfg = s.Config()
+	if version, exists := r.Header["X-Relay-Version"]; exists {
+		cur, _, e := s.encrypted(0, "")
+		if e != nil || len(version) != 1 || version[0] != cur.Version {
+			fail(w, 409, "配置已变更，请刷新")
+			return
+		}
+	}
 	var req settings
 	if dto.DecodeJSON(r, &req) != nil {
 		fail(w, 400, "设置格式错误")
@@ -428,6 +491,10 @@ func (s *LocalRuntime) admin(w http.ResponseWriter, r *http.Request) {
 		req.OCR.APIKey = cfg.ImageOcr.APIKey
 	}
 	if req.Embedding.APIKey == "__KEEP__" {
+		if req.Embedding.BaseURL != cfg.EmbeddingModel.BaseURL {
+			fail(w, 400, "更换接口地址后请重新输入密钥")
+			return
+		}
 		req.Embedding.APIKey = cfg.EmbeddingModel.APIKey
 	}
 	for i := range req.Models {
@@ -439,6 +506,10 @@ func (s *LocalRuntime) admin(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, old := range cfg.Models {
 				if old.Name == savedName {
+					if req.Models[i].BaseURL != old.BaseURL || req.Models[i].ProviderType != old.ProviderType {
+						fail(w, 400, "更换模型服务后请重新输入密钥")
+						return
+					}
 					req.Models[i].APIKey = old.APIKey
 				}
 			}

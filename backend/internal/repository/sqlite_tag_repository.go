@@ -68,8 +68,8 @@ WHERE is_active = 1`
 
 func (r *SQLiteTagRepository) Ensure(userID int64, tagType, tagName string) (model.Tag, error) {
 	_, err := r.db.Exec(
-		`INSERT INTO tag (user_id, tag_name, tag_type, usage_count, is_active, deleted_at)
-		VALUES (?, ?, ?, 0, 1, NULL)
+		`INSERT INTO tag (id,user_id, tag_name, tag_type, usage_count, is_active, deleted_at)
+		VALUES ((SELECT (coalesce((SELECT max(id) FROM tag),0)/4096+1)*4096+slot FROM sync_node WHERE slot>=0),?, ?, ?, 0, 1, NULL)
 		ON CONFLICT(user_id, tag_type, tag_name) DO UPDATE SET
 			is_active = 1,
 			deleted_at = NULL,

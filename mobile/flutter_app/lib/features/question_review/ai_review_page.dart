@@ -1,3 +1,5 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
+import '../../shared/widgets/question_structure.dart';
 import '../../shared/widgets/subject_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/network/api_exception.dart';
 import '../../shared/models/common_models.dart';
 import '../../shared/models/question_models.dart';
+import '../../shared/utils/question_navigation.dart';
 import '../../shared/widgets/latex_block.dart';
 import '../../shared/widgets/tag_groups_editor.dart';
 import '../question_create/question_draft_controller.dart';
@@ -86,6 +89,11 @@ class _AiReviewPageState extends ConsumerState<AiReviewPage> {
                   ),
                   const SizedBox(height: 12),
                   LatexBlock(draft.questionJson.questionCore),
+                  QuestionParts(
+                    value: draft.questionJson.structure,
+                    imageId: draft.sourceImageId,
+                    imageUrl: draft.sourceImageUrl,
+                  ),
                 ],
               ),
             ),
@@ -137,8 +145,8 @@ class _AiReviewPageState extends ConsumerState<AiReviewPage> {
                     onChanged: _persistDraft,
                   ),
                   const SizedBox(height: 16),
-                  DropdownButtonFormField<MasteryStatus>(
-                    initialValue: _masteryStatus,
+                  AppDropdown<MasteryStatus>(
+                    value: _masteryStatus,
                     decoration: const InputDecoration(labelText: '掌握状态'),
                     items: MasteryStatus.values
                         .map(
@@ -245,7 +253,7 @@ class _AiReviewPageState extends ConsumerState<AiReviewPage> {
           .read(questionFlowServiceProvider)
           .saveCurrentDraft();
       if (mounted) {
-        context.go('/questions/$questionId');
+        openQuestionAfterSave(context, questionId);
       }
     } catch (error) {
       _showMessage(describeError(error));

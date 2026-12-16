@@ -1,3 +1,4 @@
+import '../auth/auth_controller.dart';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,9 +11,13 @@ import '../../shared/models/question_models.dart';
 final questionDraftRepositoryProvider = Provider<QuestionDraftRepository>((
   ref,
 ) {
+  final key = ref.watch(serverStorageKeyProvider);
+  final userId = key.startsWith('relay:')
+      ? ref.watch(authControllerProvider.select((s) => s.session?.userId))
+      : null;
   return QuestionDraftRepository(
     ref.watch(keyValueStoreProvider),
-    ref.watch(serverStorageKeyProvider),
+    userId == null ? key : '$key:$userId',
   );
 });
 

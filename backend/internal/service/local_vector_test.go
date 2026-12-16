@@ -26,7 +26,7 @@ func TestLocalVectorsOwnershipRetryAndRevision(t *testing.T) {
 	}
 	repo := repository.NewSQLiteQuestionRepository(db)
 	makeQ := func(uid int64) model.WrongQuestion {
-		q, e := repo.Create(model.WrongQuestion{UserID: uid, Subject: "考研数学", SubjectID: "math_grad", ClassificationStatus: "confirmed", QuestionCore: "question", SemanticSummary: "summary", MasteryStatus: "unmastered", SourceType: "manual", CreatedAt: time.Now(), UpdatedAt: time.Now()})
+		q, e := repo.Create(model.WrongQuestion{UserID: uid, Subject: "考研数学", SubjectID: "math_grad", ClassificationStatus: "confirmed", QuestionCore: "question", WrongSolution: "wrong reasoning", MasteryStatus: "unmastered", SourceType: "manual", CreatedAt: time.Now(), UpdatedAt: time.Now()})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -49,7 +49,7 @@ func TestLocalVectorsOwnershipRetryAndRevision(t *testing.T) {
 	local.step(context.Background())
 	local.step(context.Background())
 	local.step(context.Background())
-	got, err := local.Search(base, "semantic", 10, false)
+	got, err := local.Search(base, "mistake", 10, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,21 +57,22 @@ func TestLocalVectorsOwnershipRetryAndRevision(t *testing.T) {
 		t.Fatalf("cross-user vector result: %v", got)
 	}
 	cfg.Model = "changed"
-	got, err = local.Search(base, "semantic", 10, false)
+	got, err = local.Search(base, "mistake", 10, false)
 	if err != nil || len(got) != 0 {
 		t.Fatal("mixed embedding models")
 	}
 	cfg.Model = "test"
 	same.QuestionCore = "updated"
 	same.SemanticSummary = "updated"
+	same.WrongSolution = "updated wrong reasoning"
 	same.UpdatedAt = time.Now()
 	if _, err = repo.Update(same); err != nil {
 		t.Fatal(err)
 	}
 	var n int
-	db.QueryRow("SELECT count(*) FROM local_vector WHERE question_id=?", same.ID).Scan(&n)
+	db.QueryRow("SELECT count(*) FROM local_vector WHERE question_id=? AND vector_type='mistake'", same.ID).Scan(&n)
 	if n != 0 {
-		t.Fatal("stale vector survived update")
+		t.Fatal("stale mistake vector survived update")
 	}
 	broken = true
 	local.step(context.Background())

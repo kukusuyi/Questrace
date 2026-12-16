@@ -20,8 +20,9 @@
         <ImagePreviewer v-if="draft.source_image_url" :src="draft.source_image_url" />
 
         <AIModelSelector
-          v-model:provider-name="providerName"
-          v-model:model-name="modelName"
+          :initial-provider="draft.provider_name"
+          :disabled="reanalyzing"
+          @change="selection = $event"
         />
 
         <div v-if="draft.ocr_context" class="paper-card ocr-card">
@@ -54,8 +55,9 @@
         :tag-options="tagStore.groupedOptions"
       />
     </div>
+      <AISolution v-if="draft" ref="solver" :question="draft" for-analysis />
       <div class="edit-action-bar" v-if="draft">
-        <el-button :loading="reanalyzing" @click="reanalyze">重新分析</el-button>
+        <el-button :loading="reanalyzing" :disabled="!selection" @click="reanalyze">{{ draft.question_json.standard_solution?.trim() ? '重新分析' : '先让 AI 解题' }}</el-button>
         <el-button @click="discardDraft">放弃本次结果</el-button>
         <el-button type="primary" :loading="saving" @click="saveDraft">确认并保存错题</el-button>
       </div>
@@ -67,7 +69,9 @@ import { ElMessage } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import type { AnalysisSelection } from '@/types/ai'
 import { analyzeWrongQuestion } from '@/api/ai.api'
+import AISolution from '@/components/AISolution/index.vue'
 import AIModelSelector from '@/components/AIModelSelector/index.vue'
 import { createQuestion } from '@/api/question.api'
 import ImagePreviewer from '@/components/ImagePreviewer/index.vue'
@@ -81,21 +85,11 @@ const router = useRouter()
 const draftStore = useDraftStore()
 const tagStore = useTagStore()
 const saving = ref(false)
+const solver = ref<InstanceType<typeof AISolution>>()
 const reanalyzing = ref(false)
 
 const draft = computed(() => draftStore.currentDraft)
-const providerName = computed({
-  get: () => draft.value?.provider_name || '',
-  set: (value: string) => {
-    draftStore.updateAIModelSelection(value, draft.value?.model_name || '')
-  },
-})
-const modelName = computed({
-  get: () => draft.value?.model_name || '',
-  set: (value: string) => {
-    draftStore.updateAIModelSelection(draft.value?.provider_name || '', value)
-  },
-})
+const selection = ref<AnalysisSelection | null>(null)
 
 function discardDraft() {
   draftStore.discardAnalysis()
@@ -103,23 +97,20 @@ function discardDraft() {
 }
 
 async function reanalyze() {
-  if (!draft.value) {
+  if (!draft.value || !selection.value || reanalyzing.value) return
+  const current = draft.value
+  if (!current.question_json.question_core.trim()) {
+    ElMessage.warning('请先填写题目内容')
     return
   }
-
-  if (
-    !draft.value.provider_name.trim() || !draft.value.model_name.trim()
-  ) {
-    ElMessage.warning('请先选择模型厂商和模型名称')
-    return
-  }
-
+  const model = selection.value
+  draftStore.updateAIModelSelection(model.provider_name, model.model_name)
   reanalyzing.value = true
   try {
+    if (!await solver.value?.confirmForAnalysis() || current !== draft.value) return
     const result = await analyzeWrongQuestion({
       subject_id:draft.value.subject_id,course_id:draft.value.course_id,
-            provider_name: draft.value.provider_name,
-      model_name: draft.value.model_name,
+      ...model,
       chapter:
         draft.value.flow_mode === 'upload' && draft.value.chapter_locked
           ? (draft.value.chapter || undefined)
@@ -127,6 +118,7 @@ async function reanalyze() {
       question_json: draft.value.question_json,
       ocr_context: draft.value.ocr_context,
     })
+    if (draft.value !== current) return
     draftStore.applyAnalysis(result)
     ElMessage.success('AI 分析结果已刷新')
   } catch (error) {
@@ -158,6 +150,7 @@ function toCreatePayload(): CreateWrongQuestionPayload | null {
 }
 
 async function saveDraft() {
+  const current = draft.value
   const payload = toCreatePayload()
   if (!payload) {
     return
@@ -177,6 +170,7 @@ async function saveDraft() {
 
   try {
     const result = await createQuestion(payload)
+    if (draft.value !== current) return
     draftStore.resetDraft()
     ElMessage.success('错题保存成功')
     router.push(`/questions/${result.question_id}`)

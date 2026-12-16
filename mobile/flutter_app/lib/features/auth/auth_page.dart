@@ -1,3 +1,5 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
+import '../../shared/widgets/pair_relay.dart';
 import '../../shared/widgets/lan_computer_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,7 +7,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/config/effective_api_base_url.dart';
 import '../../core/storage/app_settings_controller.dart';
-import '../../core/config/app_environment.dart';
 import '../../core/network/server_capabilities.dart';
 import '../../shared/models/auth_models.dart';
 import 'auth_controller.dart';
@@ -27,7 +28,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
   bool _apiUrlExpanded = false;
   bool _connecting = false;
   String? _connectionError;
-  bool _apiUrlHydrated = false;
+  String? _lastAddress;
   String? _lastShownErrorMessage;
 
   @override
@@ -56,13 +57,13 @@ class _AuthPageState extends ConsumerState<AuthPage> {
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
-    final environment = ref.watch(appEnvironmentProvider);
-    final apiBaseUrl = ref
-        .watch(appSettingsControllerProvider)
-        .apiBaseUrlOverride;
     final effective = ref.watch(effectiveApiBaseUrlProvider);
     final connecting = effective.isEmpty || _apiUrlExpanded;
-    _hydrateApiUrlIfNeeded(environment.defaultApiBaseUrl, apiBaseUrl);
+    if (_lastAddress != effective) {
+      _lastAddress = effective;
+      _apiUrlController.text = effective;
+      _connectionError = null;
+    }
     final registration =
         effective.isNotEmpty &&
         ref
@@ -93,7 +94,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                         Text(connecting ? '连接你的电脑，开始整理错题。' : '欢迎回来，继续你的学习。'),
                         const SizedBox(height: 28),
                         if (connecting) ...[
-                          const LanComputerPicker(),
+                          LanComputerPicker(onConnected: _connected),
                           TextField(
                             controller: _apiUrlController,
                             keyboardType: TextInputType.url,
@@ -110,11 +111,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton(
-                              onPressed: _connecting
-                                  ? null
-                                  : () => _saveApiUrl(
-                                      environment.defaultApiBaseUrl,
-                                    ),
+                              onPressed: _connecting ? null : _saveApiUrl,
                               child: Text(_connecting ? '正在验证连接…' : '连接电脑'),
                             ),
                           ),
@@ -144,8 +141,8 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                           ),
                           const SizedBox(height: 16),
                           if (_registerMode) ...[
-                            DropdownButtonFormField<String>(
-                              initialValue: _educationStage,
+                            AppDropdown<String>(
+                              value: _educationStage,
                               decoration: const InputDecoration(
                                 labelText: '当前学习阶段',
                               ),
@@ -227,15 +224,15 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     );
   }
 
-  void _hydrateApiUrlIfNeeded(String defaultBaseUrl, String overrideBaseUrl) {
-    if (_apiUrlHydrated) return;
-    _apiUrlController.text = overrideBaseUrl.isNotEmpty
-        ? overrideBaseUrl
-        : defaultBaseUrl;
-    _apiUrlHydrated = true;
+  void _connected() {
+    setState(() {
+      _apiUrlController.text = ref.read(effectiveApiBaseUrlProvider);
+      _apiUrlExpanded = false;
+      _connectionError = null;
+    });
   }
 
-  Future<void> _saveApiUrl(String defaultBaseUrl) async {
+  Future<void> _saveApiUrl() async {
     if (_connecting) return;
     setState(() {
       _connecting = true;
@@ -244,12 +241,13 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     try {
       await ref
           .read(appSettingsControllerProvider.notifier)
-          .setApiBaseUrlOverride(_apiUrlController.text.trim());
+          .setApiBaseUrlOverride(
+            _apiUrlController.text.trim(),
+            confirmPair: (code) => confirmRelay(context, code),
+          );
       if (mounted) {
-        setState(() {
-          _apiUrlExpanded = false;
-          _apiUrlHydrated = false;
-        });
+        _connected();
+        _showMessage('已连接 ${ref.read(effectiveApiBaseUrlProvider)}');
       }
     } catch (_) {
       if (mounted) setState(() => _connectionError = '连接失败，请检查电脑地址、程序和网络。');

@@ -24,9 +24,13 @@ func (s *LocalStore) Upload(ctx context.Context, key string, r io.Reader, size i
 		return "", err
 	}
 	defer os.Remove(f.Name())
-	n, err := io.Copy(f, io.LimitReader(r, 20*1024*1024+1))
-	if err == nil && n > 20*1024*1024 {
-		err = fmt.Errorf("image exceeds 20 MB")
+	maxSize := int64(20 * 1024 * 1024)
+	if contentType == "application/pdf" {
+		maxSize = 96 * 1024 * 1024
+	}
+	n, err := io.Copy(f, io.LimitReader(r, maxSize+1))
+	if err == nil && n > maxSize {
+		err = fmt.Errorf("file exceeds size limit")
 	}
 	if err == nil {
 		err = f.Sync()

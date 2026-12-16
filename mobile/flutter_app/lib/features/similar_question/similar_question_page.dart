@@ -1,3 +1,4 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -22,7 +23,8 @@ class _SimilarQuestionPageState extends ConsumerState<SimilarQuestionPage> {
   late Future<SimilarQuestionResponse> _future;
   String _scope = 'course';
   bool _is408 = false;
-  VectorType _vectorType = VectorType.semantic;
+  bool _tagsOnly = false;
+  VectorType _vectorType = VectorType.knowledge;
 
   @override
   void initState() {
@@ -47,8 +49,8 @@ class _SimilarQuestionPageState extends ConsumerState<SimilarQuestionPage> {
         padding: const EdgeInsets.all(20),
         children: [
           if (_is408)
-            DropdownButtonFormField<String>(
-              initialValue: _scope,
+            AppDropdown<String>(
+              value: _scope,
               decoration: const InputDecoration(labelText: '召回范围'),
               items: const [
                 DropdownMenuItem(value: 'course', child: Text('同一课程')),
@@ -61,8 +63,8 @@ class _SimilarQuestionPageState extends ConsumerState<SimilarQuestionPage> {
                 });
               },
             ),
-          DropdownButtonFormField<VectorType>(
-            initialValue: _vectorType,
+          AppDropdown<VectorType>(
+            value: _vectorType,
             decoration: const InputDecoration(labelText: '相似策略'),
             items: VectorType.values
                 .map(
@@ -80,7 +82,16 @@ class _SimilarQuestionPageState extends ConsumerState<SimilarQuestionPage> {
               });
             },
           ),
-          const SizedBox(height: 16),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('仅看同类标签'),
+            value: _tagsOnly,
+            onChanged: (value) => setState(() {
+              _tagsOnly = value;
+              _future = _load();
+            }),
+          ),
+          const SizedBox(height: 8),
           FutureBuilder<SimilarQuestionResponse>(
             future: _future,
             builder: (context, snapshot) {
@@ -105,9 +116,12 @@ class _SimilarQuestionPageState extends ConsumerState<SimilarQuestionPage> {
                 return Padding(
                   padding: const EdgeInsets.all(16),
                   child: Text(
-                    data?.status == 'indexing'
-                        ? '同学科索引正在生成或等待重试'
-                        : '暂无同学科相似题结果。',
+                    switch (data?.status) {
+                      'missing_solution' => '补充错解后可查找',
+                      'indexing' => '同学科索引正在生成或等待重试',
+                      _ when _vectorType == VectorType.mistake => '暂未找到足够相似的错题',
+                      _ => '暂无同学科相似题结果。',
+                    },
                   ),
                 );
               }
@@ -118,11 +132,31 @@ class _SimilarQuestionPageState extends ConsumerState<SimilarQuestionPage> {
                     Card(
                       child: ListTile(
                         contentPadding: const EdgeInsets.all(16),
-                        title: LatexBlock(item.questionCore),
+                        title: LatexBlock(
+                          item.questionCore,
+                          allowHorizontalScroll: false,
+                          selectableText: false,
+                        ),
                         subtitle: Padding(
                           padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            '${item.classification.label(item.subject, item.chapter)}\n分数：${item.score.toStringAsFixed(3)}\n原因：${item.reason}',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.classification.label(
+                                  item.subject,
+                                  item.chapter,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                item.reason,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         trailing: const Icon(Icons.chevron_right),
@@ -150,7 +184,7 @@ class _SimilarQuestionPageState extends ConsumerState<SimilarQuestionPage> {
             recallScope: _scope,
             vectorType: _vectorType,
             limit: 10,
-            useTagFilter: true,
+            useTagFilter: _tagsOnly,
           ),
         );
   }

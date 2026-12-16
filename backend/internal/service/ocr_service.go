@@ -11,6 +11,7 @@ import (
 
 	assets "github.com/kukusuyi/Questrace/backend"
 	"github.com/kukusuyi/Questrace/backend/internal/domain/dto"
+	"github.com/kukusuyi/Questrace/backend/internal/domain/model"
 	ocrclient "github.com/kukusuyi/Questrace/backend/internal/infra/ocr"
 	apperrors "github.com/kukusuyi/Questrace/backend/internal/pkg/errors"
 	"github.com/kukusuyi/Questrace/backend/internal/pkg/validator"
@@ -21,11 +22,14 @@ var promptFiles fs.FS = assets.Files
 const ocrPromptRelativePath = "ocr_prompt.md"
 
 type ocrRawResult struct {
-	QuestionCore     string   `json:"question_core"`
-	StandardSolution string   `json:"standard_solution"`
-	WrongSolution    string   `json:"wrong_solution"`
-	UncertainParts   []string `json:"uncertain_parts"`
-	OCRConfidence    string   `json:"ocr_confidence"`
+	QuestionType     string          `json:"question_type"`
+	Options          json.RawMessage `json:"options"`
+	Figures          json.RawMessage `json:"figures"`
+	QuestionCore     string          `json:"question_core"`
+	StandardSolution string          `json:"standard_solution"`
+	WrongSolution    string          `json:"wrong_solution"`
+	UncertainParts   []string        `json:"uncertain_parts"`
+	OCRConfidence    string          `json:"ocr_confidence"`
 }
 
 type OCRService struct {
@@ -72,7 +76,7 @@ func (s *OCRService) Recognize(ctx context.Context, req dto.OCRWrongQuestionRequ
 
 	if req.Purpose == "solution" {
 		var result ocrRawResult
-		if err := json.Unmarshal([]byte(stripMarkdownJSON(strings.TrimSpace(rawJSON))), &result); err != nil {
+		if err := parseAIJSON(rawJSON, &result); err != nil {
 			return dto.OCRWrongQuestionResponse{}, apperrors.New(http.StatusBadGateway, 50003, "答案识别返回格式异常，请重试，原答案未被修改。")
 		}
 		confidence := strings.ToLower(result.OCRConfidence)
@@ -90,6 +94,9 @@ func (s *OCRService) Recognize(ctx context.Context, req dto.OCRWrongQuestionRequ
 		}, nil
 	}
 
+	if len(result.Figures) > 0 {
+		result.Regions = []StudyRegion{{Page: 1, FileID: req.ImageID, Width: 1, Height: 1, Figures: result.Figures}}
+	}
 	return result, nil
 }
 
@@ -102,11 +109,8 @@ func (s *OCRService) currentPrompt() string {
 }
 
 func parseOCRResult(raw string) (dto.OCRWrongQuestionResponse, error) {
-	cleaned := strings.TrimSpace(raw)
-	cleaned = stripMarkdownJSON(cleaned)
-
 	var ocrResp ocrRawResult
-	if err := json.Unmarshal([]byte(cleaned), &ocrResp); err != nil {
+	if err := parseAIJSON(raw, &ocrResp); err != nil {
 		return dto.OCRWrongQuestionResponse{}, err
 	}
 
@@ -128,12 +132,19 @@ func parseOCRResult(raw string) (dto.OCRWrongQuestionResponse, error) {
 		wrongSolution = ""
 	}
 
+	q := normalizeRecognizedQuestion(ocrResp)
+	if len(q.warnings) > 0 && confidence == "high" {
+		confidence = "medium"
+	}
+	uncertainParts = append(uncertainParts, q.warnings...)
 	return dto.OCRWrongQuestionResponse{
-		QuestionCore:     ocrResp.QuestionCore,
-		StandardSolution: standardSolution,
-		WrongSolution:    wrongSolution,
-		OCRConfidence:    confidence,
-		UncertainParts:   uncertainParts,
+		QuestionStructure: model.QuestionStructure{Type: q.kind, Options: q.options},
+		Figures:           q.figures,
+		QuestionCore:      q.core,
+		StandardSolution:  standardSolution,
+		WrongSolution:     wrongSolution,
+		OCRConfidence:     confidence,
+		UncertainParts:    uncertainParts,
 	}, nil
 }
 
@@ -170,7 +181,13 @@ func normalizeOCRUncertainPart(part string) string {
 	}
 
 	lower := strings.ToLower(part)
-	if strings.Contains(part, "对错属性不明确") || strings.Contains(part, "无法判断") {
+	if strings.Contains(part, "题号") && (strings.Contains(part, "已去除") || strings.Contains(part, "已删除")) {
+		return ""
+	}
+	if strings.Contains(part, "被选答案") || strings.Contains(part, "被判正确") {
+		return "手写标记请对照原图核对"
+	}
+	if strings.Contains(part, "对错属性不明确") || (strings.Contains(part, "无法判断") && (strings.Contains(part, "解题") || strings.Contains(part, "对错"))) {
 		return "该解题过程对错属性不明确，暂按正确题解归类"
 	}
 	if strings.Contains(lower, "according to") ||
@@ -225,23 +242,4 @@ func ocrPromptPathCandidates() []string {
 	}
 
 	return unique
-}
-
-func stripMarkdownJSON(s string) string {
-	if strings.HasPrefix(s, "```json") {
-		s = strings.TrimPrefix(s, "```json")
-		s = strings.TrimSpace(s)
-		if strings.HasSuffix(s, "```") {
-			s = strings.TrimSuffix(s, "```")
-			s = strings.TrimSpace(s)
-		}
-	} else if strings.HasPrefix(s, "```") {
-		s = strings.TrimPrefix(s, "```")
-		s = strings.TrimSpace(s)
-		if strings.HasSuffix(s, "```") {
-			s = strings.TrimSuffix(s, "```")
-			s = strings.TrimSpace(s)
-		}
-	}
-	return s
 }

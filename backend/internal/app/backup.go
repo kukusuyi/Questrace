@@ -180,6 +180,11 @@ func Restore(dir, source string) error {
 	}
 	var check string
 	err = db.QueryRow("PRAGMA integrity_check").Scan(&check)
+	// A restored upstream may have reused sequence numbers. Start a distinct
+	// generation and require a fresh grant, preserving each previous replica.
+	if err == nil && check == "ok" {
+		_, err = db.Exec("UPDATE sync_device SET revoked=1; DELETE FROM sync_snapshot; DELETE FROM sync_session; UPDATE sync_node SET instance=lower(hex(randomblob(16))) WHERE slot=0;")
+	}
 	db.Close()
 	if err != nil {
 		return err

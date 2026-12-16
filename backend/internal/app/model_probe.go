@@ -39,6 +39,10 @@ func (s *LocalRuntime) probeModels(w http.ResponseWriter, r *http.Request) {
 			cfg.APIKey = ""
 			for _, saved := range old.Models {
 				if saved.Name == req.SavedName {
+					if cfg.BaseURL != saved.BaseURL || cfg.ProviderType != saved.ProviderType {
+						fail(w, 400, "更换接口后请重新输入密钥")
+						return
+					}
 					cfg.APIKey = saved.APIKey
 					break
 				}

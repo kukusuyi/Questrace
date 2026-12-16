@@ -5,15 +5,9 @@ on:
     tags:
       - 'v2.*'
   workflow_dispatch:
-    inputs:
-      replace_existing_release:
-        description: 'Replace the current version release after all platform builds pass'
-        type: boolean
-        required: false
-        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: questrace-release-${{ github.ref }}
@@ -24,7 +18,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-      previous_tag: ${{ steps.version.outputs.previous_tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,14 +45,7 @@ jobs:
           else
             node scripts/check-version.mjs
           fi
-          if [ "${REPLACE_EXISTING}" = "true" ]; then
-            version="$(node -p "require('./desktop/package.json').version")"
-            printf 'previous_tag=%s\n' "$(git rev-parse "refs/tags/v${version}")" >> "$GITHUB_OUTPUT"
-          fi
-        env:
-          REPLACE_EXISTING: ${{ inputs.replace_existing_release }}
-
-      - name: Require signing and mirror publication credentials
+      - name: Require Windows and Android signing credentials
         shell: bash
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
@@ -68,14 +54,13 @@ jobs:
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
         run: |
           set -euo pipefail
           missing=()
           for name in \
             WIN_CSC_LINK WIN_CSC_KEY_PASSWORD \
             ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD \
-            ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS GITCODE_TOKEN
+            ANDROID_KEY_PASSWORD ANDROID_KEY_ALIAS
           do
             if [ -z "${!name:-}" ]; then
               missing+=("${name}")
@@ -260,6 +245,10 @@ jobs:
       - name: Verify package versions
         run: node scripts/check-version.mjs "$RELEASE_VERSION"
 
+      - name: Configure production client
+        shell: bash
+        run: printf '{"flavor":"production","apiBaseUrl":""}\n' > mobile/flutter_app/config/app_config.json
+
       - name: Install Flutter dependencies
         run: flutter pub get
         working-directory: mobile/flutter_app
@@ -353,7 +342,10 @@ jobs:
           retention-days: 14
           path: dist/Questrace-*-android.apk
 
-  draft-release:
+  publish-github-release:
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: write
     needs:
       - preflight
       - desktop-and-linux
@@ -394,34 +386,20 @@ jobs:
           done
           printf '%s\n' "${expected[@]}" | sort | xargs sha256sum > SHA256SUMS
 
-      - name: Create or replace Release assets
-        if: github.ref_type == 'tag' || inputs.replace_existing_release
+      - name: Upload GitHub release draft
         shell: bash
-        env:
-          REPLACE_EXISTING: ${{ inputs.replace_existing_release }}
-          PREVIOUS_TAG: ${{ needs.preflight.outputs.previous_tag }}
         run: |
           set -euo pipefail
-          notes=".github/release-notes/v${RELEASE_VERSION}.md"
-          if [ ! -f "${notes}" ]; then
-            notes="CHANGELOG.md"
-          fi
+          notes=".github/release-notes/${RELEASE_TAG}.md"
+          test -s "${notes}"
           assets=(release-assets/Questrace-* release-assets/SHA256SUMS)
-          if [ "${REPLACE_EXISTING}" = "true" ]; then
-            test "${GITHUB_REF}" = "refs/heads/master-v2.0"
-            test -n "${PREVIOUS_TAG}"
-            gh release view "${RELEASE_TAG}" >/dev/null
-            # The workflow token does not trigger another build when updating this tag.
-            # A lease prevents overwriting a concurrent tag update during the build.
-            git push --force-with-lease="refs/tags/${RELEASE_TAG}:${PREVIOUS_TAG}" \
-              origin "${GITHUB_SHA}:refs/tags/${RELEASE_TAG}"
+          if draft="$(gh release view "${RELEASE_TAG}" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "${draft}" != "true" ]; then
+              echo "Release ${RELEASE_TAG} is already published; refusing to overwrite it." >&2
+              exit 1
+            fi
             gh release upload "${RELEASE_TAG}" "${assets[@]}" --clobber
             gh release edit "${RELEASE_TAG}" --notes-file "${notes}"
-          elif gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            is_draft="$(gh release view "${RELEASE_TAG}" --json isDraft --jq .isDraft)"
-            if [ "${is_draft}" = "true" ]; then
-              gh release upload "${RELEASE_TAG}" "${assets[@]}" --clobber
-            fi
           else
             gh release create "${RELEASE_TAG}" "${assets[@]}" \
               --draft \
@@ -430,8 +408,7 @@ jobs:
               --notes-file "${notes}"
           fi
 
-      - name: Verify uploaded release assets
-        if: github.ref_type == 'tag' || inputs.replace_existing_release
+      - name: Verify and publish GitHub release
         shell: bash
         run: |
           set -euo pipefail
@@ -439,14 +416,4 @@ jobs:
           gh release download "${RELEASE_TAG}" --dir "${verify_dir}"
           cmp release-assets/SHA256SUMS "${verify_dir}/SHA256SUMS"
           (cd "${verify_dir}" && sha256sum --check --quiet SHA256SUMS)
-
-      - uses: actions/setup-node@v7
-        if: github.ref_type == 'tag' || inputs.replace_existing_release
-        with:
-          node-version: '22'
-
-      - name: Verify and publish GitCode and GitHub Releases
-        if: github.ref_type == 'tag' || inputs.replace_existing_release
-        env:
-          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
-        run: node scripts/publish-mirrors.mjs "$RELEASE_TAG" release-assets
+          gh release edit "${RELEASE_TAG}" --draft=false --latest

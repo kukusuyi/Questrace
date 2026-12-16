@@ -147,6 +147,10 @@ func Test408PromptsEmbeddedAndLocal(t *testing.T) {
 }
 func TestIdenticalVectorsNeverCrossClassification(t *testing.T) {
 	db := classificationDB(t)
+	if _, err := db.Exec(`INSERT INTO tag(user_id,tag_type,tag_name) VALUES
+		(1,'mistake_reason','shared mistake reason'),(2,'mistake_reason','shared mistake reason')`); err != nil {
+		t.Fatal(err)
+	}
 	repo := repository.NewSQLiteQuestionRepository(db)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"embedding": []float64{1, 0, 0}}}})
@@ -156,7 +160,7 @@ func TestIdenticalVectorsNeverCrossClassification(t *testing.T) {
 	local := &LocalVector{DB: db, Config: func() config.EmbeddingModelConfig { return cfg }}
 	makeQ := func(uid int64, subject, course, status string) model.WrongQuestion {
 		t.Helper()
-		q, err := repo.Create(model.WrongQuestion{UserID: uid, Subject: subject, SubjectID: subject, CourseID: course, ClassificationStatus: status, QuestionCore: "identical", MasteryStatus: "unmastered", SourceType: "manual", CreatedAt: time.Now(), UpdatedAt: time.Now()})
+		q, err := repo.Create(model.WrongQuestion{UserID: uid, Subject: subject, SubjectID: subject, CourseID: course, ClassificationStatus: status, QuestionCore: "identical", WrongSolution: "identical mistake", Tags: model.TagCollections{MistakeReason: []string{"shared mistake reason"}}, MasteryStatus: "unmastered", SourceType: "manual", CreatedAt: time.Now(), UpdatedAt: time.Now()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,13 +177,13 @@ func TestIdenticalVectorsNeverCrossClassification(t *testing.T) {
 		local.step(context.Background())
 	}
 	for _, tags := range []bool{false, true} {
-		got, err := local.Search(base, "semantic", 20, tags)
+		got, err := local.Search(base, "mistake", 20, tags)
 		if err != nil || len(got) != 1 || got[0].QuestionID != same.ID {
 			t.Fatal("cross classification", got, err)
 		}
 	}
 	base.RecallScope = "subject"
-	got, err := local.Search(base, "semantic", 20, false)
+	got, err := local.Search(base, "mistake", 20, false)
 	if err != nil || len(got) != 2 {
 		t.Fatal("408 scope", got, err)
 	}
@@ -189,17 +193,20 @@ func TestIdenticalVectorsNeverCrossClassification(t *testing.T) {
 		}
 	}
 	base.ClassificationStatus = "pending"
-	if _, err = local.Search(base, "semantic", 20, false); err == nil {
+	if _, err = local.Search(base, "mistake", 20, false); err == nil {
 		t.Fatal("pending query accepted")
 	}
 	base.ClassificationStatus = "confirmed"
 	base.SubjectID = ""
-	if _, err = local.Search(base, "semantic", 20, false); err == nil {
+	if _, err = local.Search(base, "mistake", 20, false); err == nil {
 		t.Fatal("missing subject accepted")
 	}
-	var mistakes int
-	if err = db.QueryRow("SELECT count(*) FROM local_vector WHERE vector_type='mistake'").Scan(&mistakes); err != nil || mistakes != 0 {
-		t.Fatal("empty mistake vectors", mistakes, err)
+	var mistakes, semantic int
+	if err = db.QueryRow("SELECT count(*) FROM local_vector WHERE vector_type='mistake'").Scan(&mistakes); err != nil || mistakes != 6 {
+		t.Fatal("missing mistake vectors", mistakes, err)
+	}
+	if err = db.QueryRow("SELECT count(*) FROM local_vector WHERE vector_type='semantic'").Scan(&semantic); err != nil || semantic != 0 {
+		t.Fatal("retired semantic vectors stored", semantic, err)
 	}
 	// Format compatibility is independent of matching dimensions/model.
 	if _, err = db.Exec("UPDATE local_vector SET format_version=1 WHERE question_id=?", same.ID); err != nil {
@@ -207,7 +214,7 @@ func TestIdenticalVectorsNeverCrossClassification(t *testing.T) {
 	}
 	base.SubjectID = "cs408"
 	base.RecallScope = "course"
-	got, err = local.Search(base, "semantic", 20, false)
+	got, err = local.Search(base, "mistake", 20, false)
 	if err != nil || len(got) != 0 {
 		t.Fatal("old format returned", got, err)
 	}
@@ -219,12 +226,12 @@ func TestIdenticalVectorsNeverCrossClassification(t *testing.T) {
 		t.Fatal("unclassified JSON searched globally")
 	}
 	for _, status := range []string{"pending", "legacy_pending"} {
-		if _, err = svc.SimilarByJSON(ctx, dto.SimilarByJSONRequest{SubjectID: "cs408", CourseID: "operating_systems", ClassificationStatus: status, QuestionJSON: dto.QuestionJSON{QuestionCore: "q"}}); err == nil {
+		if _, err = svc.SimilarByJSON(ctx, dto.SimilarByJSONRequest{SubjectID: "cs408", CourseID: "operating_systems", ClassificationStatus: status, VectorType: "mistake", QuestionJSON: dto.QuestionJSON{QuestionCore: "q", WrongSolution: "went wrong"}}); err == nil {
 			t.Fatal("unconfirmed JSON was recalled", status)
 		}
 	}
-	out, err := svc.SimilarByJSON(ctx, dto.SimilarByJSONRequest{SubjectID: "cs408", CourseID: "operating_systems", QuestionJSON: dto.QuestionJSON{QuestionCore: "q"}})
-	if err != nil || len(out.List) != 1 || out.List[0].QuestionID != otherCourse.ID {
+	out, err := svc.SimilarByJSON(ctx, dto.SimilarByJSONRequest{SubjectID: "cs408", CourseID: "operating_systems", VectorType: "mistake", QuestionJSON: dto.QuestionJSON{QuestionCore: "q", WrongSolution: "went wrong"}})
+	if err != nil || len(out.List) != 1 || out.List[0].QuestionID != otherCourse.ID || out.List[0].SimilarityType != "mistake" {
 		t.Fatal(out, err)
 	}
 }
@@ -232,7 +239,7 @@ func TestClassificationBatchIsAtomicAndInvalidatesVectors(t *testing.T) {
 	db := classificationDB(t)
 	s := &SubjectService{DB: db}
 	ctx := SetUserID(context.Background(), 1)
-	_, err := db.Exec(`INSERT INTO wrong_question(id,user_id,subject,chapter,question_core,semantic_summary,mistake_summary,classification_status) VALUES(1,1,'math','原章节','原题','原摘要','原错因','legacy_pending'),(2,2,'math','','私有题','','','legacy_pending'); INSERT INTO local_vector(question_id,vector_type,model,dimension,content_hash,vector,format_version) VALUES(1,'semantic','test',1,'test',x'00000000',2)`)
+	_, err := db.Exec(`INSERT INTO wrong_question(id,user_id,subject,chapter,question_core,wrong_solution,semantic_summary,mistake_summary,classification_status) VALUES(1,1,'math','原章节','原题','原错误过程','原摘要','原错因','legacy_pending'),(2,2,'math','','私有题','','','','legacy_pending'); INSERT INTO local_vector(question_id,vector_type,model,dimension,content_hash,vector,format_version) VALUES(1,'mistake','test',1,'test',x'00000000',2)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,14 +268,14 @@ func TestClassificationBatchIsAtomicAndInvalidatesVectors(t *testing.T) {
 	if err = s.Reclassify(ctx, in); err == nil {
 		t.Fatal("stale revision accepted")
 	}
-	if strings.Contains(buildSearchText(q, "semantic"), "原摘要") {
+	if strings.Contains(buildMistakeSearchText(q), "原错因") || !strings.Contains(buildMistakeSearchText(q), "原错误过程") {
 		t.Fatal("stale summary indexed")
 	}
 }
 func TestIndexJobCannotCommitAfterClassificationChange(t *testing.T) {
 	db := classificationDB(t)
 	repo := repository.NewSQLiteQuestionRepository(db)
-	q, err := repo.Create(model.WrongQuestion{UserID: 1, Subject: "数学", SubjectID: "math_grad", ClassificationStatus: "confirmed", QuestionCore: "q", SourceType: "manual", MasteryStatus: "unmastered", CreatedAt: time.Now(), UpdatedAt: time.Now()})
+	q, err := repo.Create(model.WrongQuestion{UserID: 1, Subject: "数学", SubjectID: "math_grad", ClassificationStatus: "confirmed", QuestionCore: "q", WrongSolution: "wrong", SourceType: "manual", MasteryStatus: "unmastered", CreatedAt: time.Now(), UpdatedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}

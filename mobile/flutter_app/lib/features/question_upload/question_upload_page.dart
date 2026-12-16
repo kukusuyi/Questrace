@@ -89,7 +89,7 @@ class _QuestionUploadPageState extends ConsumerState<QuestionUploadPage> {
                         File(_selectedImage!.path),
                         height: 280,
                         width: double.infinity,
-                        fit: BoxFit.cover,
+                        fit: BoxFit.contain,
                       ),
                     )
                   else

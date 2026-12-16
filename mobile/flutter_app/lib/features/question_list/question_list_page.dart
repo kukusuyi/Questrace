@@ -1,3 +1,4 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
 import '../../shared/models/classification.dart';
 import '../../shared/widgets/subject_picker.dart';
 import '../../core/network/api_client.dart';
@@ -186,8 +187,8 @@ class _QuestionListPageState extends ConsumerState<QuestionListPage> {
                     tags = [];
                   }),
                 ),
-                DropdownButtonFormField<String>(
-                  initialValue: status,
+                AppDropdown<String>(
+                  value: status,
                   decoration: const InputDecoration(labelText: '分类状态'),
                   items: const [
                     DropdownMenuItem(value: '', child: Text('全部')),
@@ -200,8 +201,8 @@ class _QuestionListPageState extends ConsumerState<QuestionListPage> {
                   ],
                   onChanged: (v) => setLocal(() => status = v ?? ''),
                 ),
-                DropdownButtonFormField<MasteryStatus>(
-                  initialValue: mastery,
+                AppDropdown<MasteryStatus>(
+                  value: mastery,
                   decoration: const InputDecoration(labelText: '掌握状态'),
                   items: [
                     const DropdownMenuItem(value: null, child: Text('全部')),
@@ -210,8 +211,8 @@ class _QuestionListPageState extends ConsumerState<QuestionListPage> {
                   ],
                   onChanged: (v) => setLocal(() => mastery = v),
                 ),
-                DropdownButtonFormField<SourceType>(
-                  initialValue: source,
+                AppDropdown<SourceType>(
+                  value: source,
                   decoration: const InputDecoration(labelText: '来源'),
                   items: [
                     const DropdownMenuItem(value: null, child: Text('全部')),

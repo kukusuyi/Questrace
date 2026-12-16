@@ -3,8 +3,13 @@ package openapi
 // Local runtime endpoints supplement the unchanged v1 business contract.
 func addLocalPaths(paths map[string]any) {
 	for path, methods := range map[string][]string{
-		"/api/v1/updates/latest":  {"get"},
-		"/api/v1/reviews/summary": {"get"}, "/api/v1/reviews/history": {"get"},
+		"/api/v1/updates/latest":      {"get"},
+		"/api/v1/desktop/mode":        {"get", "post"},
+		"/api/v1/admin/relay/devices": {"get", "post"},
+		"/api/v1/relay/status":        {"get", "post"},
+		"/api/v1/relay/conflicts":     {"get", "post"},
+		"/api/v1/relay/archive":       {"get"},
+		"/api/v1/reviews/summary":     {"get"}, "/api/v1/reviews/history": {"get"},
 		"/api/v1/reviews/sessions": {"post"}, "/api/v1/reviews/sessions/{sessionID}": {"get"}, "/api/v1/reviews/sessions/{sessionID}/results": {"post"},
 		"/api/v1/system/status": {"get"}, "/api/v1/system/setup": {"post"},
 		"/api/v1/admin/settings": {"get", "put"}, "/api/v1/admin/settings/test": {"post"}, "/api/v1/admin/settings/models": {"post"},

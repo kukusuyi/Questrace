@@ -1,3 +1,4 @@
+import '../../shared/widgets/question_structure.dart';
 import '../../shared/models/classification.dart';
 import '../../shared/widgets/subject_picker.dart';
 import '../../shared/widgets/solution_ocr_button.dart';
@@ -9,6 +10,7 @@ import '../../core/network/api_exception.dart';
 import '../../shared/models/common_models.dart';
 import '../../shared/models/question_models.dart';
 import '../../shared/utils/draft_navigation.dart';
+import '../../shared/utils/question_navigation.dart';
 import '../../shared/widgets/analysis_picker.dart';
 import '../../shared/widgets/draft_page_scope.dart';
 import '../../shared/widgets/question_json_editor.dart';
@@ -25,6 +27,7 @@ class QuestionCreatePage extends ConsumerStatefulWidget {
 class _QuestionCreatePageState extends ConsumerState<QuestionCreatePage> {
   final _subjectController = TextEditingController();
   final _chapterController = TextEditingController();
+  Map<String, dynamic> _structure = const {};
   final _questionCoreController = TextEditingController();
   final _standardSolutionController = TextEditingController();
   final _wrongSolutionController = TextEditingController();
@@ -189,6 +192,16 @@ class _QuestionCreatePageState extends ConsumerState<QuestionCreatePage> {
                         onChanged: (_) => _persistDraft(),
                       ),
                       const SizedBox(height: 16),
+                      QuestionParts(
+                        value: _structure,
+                        imageId: draft?.sourceImageId,
+                        imageUrl: draft?.sourceImageUrl,
+                        showType: true,
+                        onChanged: (next) {
+                          setState(() => _structure = next);
+                          _persistDraft();
+                        },
+                      ),
                       TextFormField(
                         controller: _standardSolutionController,
                         minLines: 3,
@@ -268,6 +281,7 @@ class _QuestionCreatePageState extends ConsumerState<QuestionCreatePage> {
 
     _subjectController.text = draft.subject;
     _chapterController.text = draft.chapter;
+    _structure = draft.questionJson.structure;
     _questionCoreController.text = draft.questionJson.questionCore;
     _standardSolutionController.text = draft.questionJson.standardSolution;
     _wrongSolutionController.text = draft.questionJson.wrongSolution;
@@ -313,7 +327,7 @@ class _QuestionCreatePageState extends ConsumerState<QuestionCreatePage> {
     });
     try {
       final id = await ref.read(questionFlowServiceProvider).saveCurrentDraft();
-      if (mounted) context.go('/questions/$id');
+      if (mounted) openQuestionAfterSave(context, id);
     } catch (e) {
       if (mounted) setState(() => _error = describeError(e));
     } finally {
@@ -348,6 +362,12 @@ class _QuestionCreatePageState extends ConsumerState<QuestionCreatePage> {
     }
 
     _persistDraft();
+    final ready = await confirmSolutionForAnalysis(context, ref, (solution) {
+      _standardSolutionController.text = solution;
+      _syncJsonFromForm();
+      _persistDraft();
+    });
+    if (!mounted || !ready) return;
 
     setState(() {
       _submitting = true;
@@ -434,6 +454,7 @@ class _QuestionCreatePageState extends ConsumerState<QuestionCreatePage> {
       });
     }
     return QuestionJson(
+      structure: _structure,
       questionCore: _questionCoreController.text.trim(),
       standardSolution: _standardSolutionController.text.trim(),
       wrongSolution: _wrongSolutionController.text.trim(),
@@ -444,6 +465,7 @@ class _QuestionCreatePageState extends ConsumerState<QuestionCreatePage> {
     try {
       final parsed =
           tryParseQuestionJson(_jsonController.text) ?? const QuestionJson();
+      _structure = parsed.structure;
       _questionCoreController.text = parsed.questionCore;
       _standardSolutionController.text = parsed.standardSolution;
       _wrongSolutionController.text = parsed.wrongSolution;
@@ -477,6 +499,7 @@ class _QuestionCreatePageState extends ConsumerState<QuestionCreatePage> {
   void _syncJsonFromForm() {
     final raw = formatQuestionJson(
       QuestionJson(
+        structure: _structure,
         questionCore: _questionCoreController.text.trim(),
         standardSolution: _standardSolutionController.text.trim(),
         wrongSolution: _wrongSolutionController.text.trim(),

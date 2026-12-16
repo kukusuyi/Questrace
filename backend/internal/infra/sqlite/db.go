@@ -27,9 +27,24 @@ var migrationV3 string
 //go:embed migration_v4.sql
 var migrationV4 string
 
-const Version = 4
+//go:embed migration_v5.sql
+var migrationV5 string
+
+//go:embed migration_v6.sql
+var migrationV6 string
+
+//go:embed migration_v7.sql
+var migrationV7 string
+
+const Version = 7
 
 func init() {
+	sqliteDriver.MustRegisterDeterministicScalarFunction("formula_normalize", 1, func(_ *sqliteDriver.FunctionContext, args []driver.Value) (driver.Value, error) {
+		if args[0] == nil {
+			return "", nil
+		}
+		return searchtext.NormalizeFormula(fmt.Sprint(args[0])), nil
+	})
 	sqliteDriver.MustRegisterDeterministicScalarFunction("search_normalize", 1, func(_ *sqliteDriver.FunctionContext, args []driver.Value) (driver.Value, error) {
 		if args[0] == nil {
 			return "", nil
@@ -130,6 +145,21 @@ func migrate(db *sql.DB, dir string) error {
 			return err
 		}
 	}
+	if version < 5 {
+		if _, err = tx.Exec(migrationV5); err != nil {
+			return err
+		}
+	}
+	if version < 6 {
+		if _, err = tx.Exec(migrationV6); err != nil {
+			return err
+		}
+	}
+	if version < 7 {
+		if _, err = tx.Exec(migrationV7); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.Exec(fmt.Sprintf("PRAGMA user_version=%d", Version)); err != nil {
 		return err
 	}
@@ -143,4 +173,25 @@ func databaseURL(path string) url.URL {
 		path = "/" + path
 	}
 	return url.URL{Scheme: "file", Path: path}
+}
+
+// OpenReadOnly opens the inactive independent dataset without creating or
+// upgrading it. Only the active desktop mode may migrate its own database.
+func OpenReadOnly(dir string) (*sql.DB, error) {
+	path, err := ResolvePath(dir)
+	if err != nil {
+		return nil, err
+	}
+	u := databaseURL(path)
+	db, err := sql.Open("sqlite", u.String()+"?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	var version int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != Version {
+		db.Close()
+		return nil, fmt.Errorf("请先切换到独立云端更新本地数据库")
+	}
+	return db, nil
 }

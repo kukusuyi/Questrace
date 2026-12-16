@@ -64,6 +64,7 @@ class AIRepository {
 
     return RecognizedWrongQuestion.fromJson(
       response.data ?? <String, dynamic>{},
+      imageId: imageId,
     );
   }
 
@@ -73,6 +74,8 @@ class AIRepository {
     final response = await _dio.post<Map<String, dynamic>>(
       '/api/v1/ai/analyze-wrong-question',
       data: payload.toJson(),
+      // Subject classification, chapter routing and analysis can each take 90s.
+      options: Options(receiveTimeout: const Duration(minutes: 5)),
     );
 
     return AnalyzeWrongQuestionResponse.fromJson(

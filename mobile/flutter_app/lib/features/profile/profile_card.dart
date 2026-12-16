@@ -1,3 +1,4 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/api_client.dart';
@@ -26,7 +27,10 @@ class _ProfileCardState extends ConsumerState<ProfileCard> {
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(userProfileProvider);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Card(
+      color: colors.primaryContainer,
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: profile.when(
@@ -40,13 +44,42 @@ class _ProfileCardState extends ConsumerState<ProfileCard> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('个人信息', style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 8),
-                Text('${data['username'] ?? ''} · ${data['email'] ?? ''}'),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 26,
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.onPrimary,
+                      child: const Icon(Icons.person_outline_rounded, size: 30),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            data['username'] as String? ?? '个人信息',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: colors.onPrimaryContainer,
+                            ),
+                          ),
+                          if ((data['email'] ?? '') != '')
+                            Text(
+                              data['email'] as String,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.onPrimaryContainer,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                AppDropdown<String>(
                   key: ValueKey(stage ?? saved),
-                  initialValue: stage ?? saved,
+                  value: stage ?? saved,
                   decoration: const InputDecoration(labelText: '当前学习阶段'),
                   items: const [
                     DropdownMenuItem(value: 'university', child: Text('大学')),
@@ -56,8 +89,7 @@ class _ProfileCardState extends ConsumerState<ProfileCard> {
                       ? null
                       : (value) => setState(() => stage = value),
                 ),
-                const SizedBox(height: 12),
-                const Text('按阶段推荐学科，任何专业科目都可添加。修改阶段不会改变已有题目的分类。'),
+
                 if (error != null)
                   Text(
                     error!,
@@ -65,41 +97,43 @@ class _ProfileCardState extends ConsumerState<ProfileCard> {
                       color: Theme.of(context).colorScheme.error,
                     ),
                   ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: busy || stage == null || stage == saved
-                      ? null
-                      : () async {
-                          setState(() {
-                            busy = true;
-                            error = null;
-                          });
-                          try {
-                            await ref
-                                .read(apiClientProvider)
-                                .put(
-                                  '/api/v1/users/me',
-                                  data: {'education_stage': stage},
+                if (stage != null && stage != saved) ...[
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            setState(() {
+                              busy = true;
+                              error = null;
+                            });
+                            try {
+                              await ref
+                                  .read(apiClientProvider)
+                                  .put(
+                                    '/api/v1/users/me',
+                                    data: {'education_stage': stage},
+                                  );
+                              if (!mounted) return;
+                              ref.invalidate(userProfileProvider);
+                              ref.invalidate(subjectCatalogProvider);
+                              if (mounted) {
+                                setState(() => stage = null);
+                                ScaffoldMessenger.of(this.context).showSnackBar(
+                                  const SnackBar(content: Text('学习阶段已保存')),
                                 );
-                            if (!mounted) return;
-                            ref.invalidate(userProfileProvider);
-                            ref.invalidate(subjectCatalogProvider);
-                            if (mounted) {
-                              setState(() => stage = null);
-                              ScaffoldMessenger.of(this.context).showSnackBar(
-                                const SnackBar(content: Text('学习阶段已保存')),
-                              );
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                setState(() => error = describeError(e));
+                              }
+                            } finally {
+                              if (mounted) setState(() => busy = false);
                             }
-                          } catch (e) {
-                            if (mounted) {
-                              setState(() => error = describeError(e));
-                            }
-                          } finally {
-                            if (mounted) setState(() => busy = false);
-                          }
-                        },
-                  child: Text(busy ? '正在保存…' : '保存学习阶段'),
-                ),
+                          },
+                    child: Text(busy ? '正在保存…' : '保存学习阶段'),
+                  ),
+                ],
               ],
             );
           },

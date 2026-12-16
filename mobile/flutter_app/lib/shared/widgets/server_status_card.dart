@@ -30,6 +30,11 @@ String statusError(Object error) {
   return '服务响应格式不兼容，请更新电脑程序';
 }
 
+final relayStatusProvider = FutureProvider.autoDispose<Map>((ref) async {
+  final res = await ref.watch(apiClientProvider).get('/api/v1/relay/status');
+  return res.data as Map;
+});
+
 class ServerStatusCard extends ConsumerWidget {
   const ServerStatusCard({super.key});
   @override
@@ -49,6 +54,7 @@ class ServerStatusCard extends ConsumerWidget {
                   tooltip: '刷新状态',
                   onPressed: () {
                     ref.invalidate(serverCapabilitiesProvider);
+                    ref.invalidate(relayStatusProvider);
                     ref.invalidate(vectorJobsProvider);
                   },
                   icon: const Icon(Icons.refresh),
@@ -61,6 +67,16 @@ class ServerStatusCard extends ConsumerWidget {
               data: (data) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (data['mode'] == 'relay')
+                    ref
+                        .watch(relayStatusProvider)
+                        .when(
+                          loading: () => const LinearProgressIndicator(),
+                          error: (e, _) => Text(statusError(e)),
+                          data: (v) => Text(
+                            "中转模式 · ${v['online'] == true ? '已连接' : '云端离线'} · 待同步 ${v['pending']} · 冲突 ${v['conflicts']}",
+                          ),
+                        ),
                   Text(
                     'OCR：${data['ocr_enabled'] == true ? '可用' : '未配置'} · AI：${data['ai_enabled'] == true ? '可用' : '未配置'}',
                   ),

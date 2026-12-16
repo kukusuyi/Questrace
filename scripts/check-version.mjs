@@ -14,12 +14,22 @@ const flutterManifest = readFileSync(
   'utf8',
 )
 const flutterVersion = flutterManifest.match(/^version:\s*([^+\s]+)(?:\+\d+)?$/m)?.[1]
+const readJSON = (file) => JSON.parse(readFileSync(resolve(root, file), 'utf8'))
+const frontendLock = readJSON('frontend/package-lock.json')
+const desktopLock = readJSON('desktop/package-lock.json')
+const apiSpec = readFileSync(resolve(root, 'backend/internal/openapi/spec.go'), 'utf8')
+const apiVersion = apiSpec.match(/"version"\s*:\s*"([^"]+)"/)?.[1]
 const expectedVersion = process.argv[2] || desktopVersion
 
 const versions = {
   'desktop/package.json': desktopVersion,
   'frontend/package.json': frontendVersion,
   'mobile/flutter_app/pubspec.yaml': flutterVersion,
+  'frontend/package-lock.json': frontendLock.version,
+  'frontend/package-lock.json root package': frontendLock.packages?.['']?.version,
+  'desktop/package-lock.json': desktopLock.version,
+  'desktop/package-lock.json root package': desktopLock.packages?.['']?.version,
+  'backend/internal/openapi/spec.go': apiVersion,
 }
 
 for (const [file, version] of Object.entries(versions)) {

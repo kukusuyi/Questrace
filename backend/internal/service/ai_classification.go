@@ -49,7 +49,7 @@ education_stage是用户当前阶段：university大学，highschool高中；人
 		return req, err
 	}
 	var route subjectRoute
-	if err = json.Unmarshal([]byte(stripAnalyzeMarkdownJSON(strings.TrimSpace(completion.Content))), &route); err != nil {
+	if err = parseAIJSON(completion.Content, &route); err != nil {
 		return req, &analyzeResultParseError{Err: err}
 	}
 	if req.SubjectID == "" {

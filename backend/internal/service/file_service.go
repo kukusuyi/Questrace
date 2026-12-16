@@ -46,6 +46,12 @@ func (s *FileService) Upload(
 	requestScheme string,
 	requestHost string,
 ) (dto.FileUploadResponse, error) {
+	return s.upload(ctx, file, fileHeader, true)
+}
+func (s *FileService) UploadDocument(ctx context.Context, file multipart.File, header *multipart.FileHeader) (dto.FileUploadResponse, error) {
+	return s.upload(ctx, file, header, false)
+}
+func (s *FileService) upload(ctx context.Context, file multipart.File, fileHeader *multipart.FileHeader, imageOnly bool) (dto.FileUploadResponse, error) {
 	if file == nil || fileHeader == nil {
 		return dto.FileUploadResponse{}, apperrors.New(http.StatusBadRequest, 40001, "file 不能为空")
 	}
@@ -54,7 +60,7 @@ func (s *FileService) Upload(
 		return dto.FileUploadResponse{}, err
 	}
 
-	contentType, uploadReader, err := detectImageReader(file)
+	contentType, uploadReader, err := detectUploadReader(file, imageOnly)
 	if err != nil {
 		return dto.FileUploadResponse{}, err
 	}
@@ -65,6 +71,10 @@ func (s *FileService) Upload(
 		return dto.FileUploadResponse{}, apperrors.New(http.StatusInternalServerError, 50001, "上传图片到对象存储失败")
 	}
 
+	fileType := "image"
+	if contentType == "application/pdf" {
+		fileType = "document"
+	}
 	record := model.FileRecord{
 		UserID:          userID,
 		StorageProvider: s.config.StorageProvider,
@@ -74,7 +84,7 @@ func (s *FileService) Upload(
 		FileURL:         fileURL,
 		FileSize:        fileHeader.Size,
 		MIMEType:        contentType,
-		FileType:        "image",
+		FileType:        fileType,
 		CreatedAt:       time.Now(),
 	}
 
@@ -114,6 +124,9 @@ func (s *FileService) BindQuestion(ctx context.Context, imageID, questionID int6
 }
 
 func detectImageReader(file multipart.File) (string, io.Reader, error) {
+	return detectUploadReader(file, true)
+}
+func detectUploadReader(file multipart.File, imageOnly bool) (string, io.Reader, error) {
 	head := make([]byte, 512)
 	n, err := file.Read(head)
 	if err != nil && err != io.EOF {
@@ -124,7 +137,7 @@ func detectImageReader(file multipart.File) (string, io.Reader, error) {
 	}
 
 	contentType := http.DetectContentType(head[:n])
-	if !strings.HasPrefix(contentType, "image/") {
+	if !strings.HasPrefix(contentType, "image/") && (imageOnly || contentType != "application/pdf") {
 		return "", nil, apperrors.New(http.StatusBadRequest, 40001, "仅支持上传图片文件")
 	}
 

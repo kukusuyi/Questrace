@@ -1,14 +1,16 @@
 <template>
   <el-button @click="open = true">拍照 / 图片识别答案步骤</el-button>
   <el-dialog v-model="open" append-to-body align-center title="识别答案步骤" width="min(720px, 94vw)" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy">
-    <p>仅抄录图片中的答案与步骤，不解题、不改写题目。核对后再应用。</p>
-    <UploadPanel v-show="!busy" :uploaded-image="image" @success="selectImage" />
-    <el-button :disabled="!image || busy" :loading="busy" @click="recognize">识别答案文字</el-button>
-    <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <template v-if="recognized">
-      <el-alert v-if="warnings" :title="warnings" type="warning" :closable="false" />
-      <el-input :disabled="busy" v-model="result" aria-label="核对答案识别结果" type="textarea" :autosize="{ minRows: 6, maxRows: 14 }" />
-    </template>
+    <div class="solution-ocr-body">
+      <p>仅抄录图片中的答案与步骤，不解题、不改写题目。核对后再应用。</p>
+      <UploadPanel v-show="!busy" :uploaded-image="image" @success="selectImage" />
+      <el-button :disabled="!image || busy" :loading="busy" @click="recognize">识别答案文字</el-button>
+      <el-alert v-if="error" :title="error" type="error" :closable="false" />
+      <template v-if="recognized">
+        <el-alert v-if="warnings" :title="warnings" type="warning" :closable="false" />
+        <el-input :disabled="busy" v-model="result" aria-label="核对答案识别结果" type="textarea" :autosize="{ minRows: 6, maxRows: 14 }" />
+      </template>
+    </div>
     <template #footer>
       <el-button :disabled="busy" @click="open = false">取消</el-button>
       <el-button v-if="modelValue.trim()" :disabled="busy || !result.trim()" @click="apply(false)">替换原答案</el-button>
@@ -50,6 +52,11 @@ async function apply(append: boolean) {
 }
 </script>
 <style scoped>
-p { color: var(--text-secondary); }
-:deep(.el-alert), :deep(.el-textarea), :deep(.upload-panel) { margin-bottom: 12px; }
+.solution-ocr-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.solution-ocr-body > .el-button { justify-self: start; }
+p { margin: 0; color: var(--text-secondary); }
 </style>

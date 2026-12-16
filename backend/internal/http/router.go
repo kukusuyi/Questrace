@@ -21,6 +21,7 @@ type V1Handlers struct {
 	AI        *v1.AIHandler
 	Question  *v1.QuestionHandler
 	Mobile    *v1.MobileHandler
+	Study     http.Handler
 }
 
 func NewRouter(appLogger *slog.Logger, authService *service.AuthService, handlers V1Handlers) http.Handler {
@@ -46,6 +47,7 @@ func NewRouter(appLogger *slog.Logger, authService *service.AuthService, handler
 	mux.HandleFunc("POST /api/v1/tags", handlers.Tag.Create)
 	mux.HandleFunc("DELETE /api/v1/tags/{tagID}", handlers.Tag.Delete)
 	mux.HandleFunc("POST /api/v1/files/images", handlers.File.UploadImage)
+	mux.HandleFunc("POST /api/v1/files/documents", handlers.File.UploadDocument)
 	mux.HandleFunc("POST /api/v1/ocr/wrong-question-json", handlers.OCR.RecognizeWrongQuestion)
 	mux.HandleFunc("GET /api/v1/ai/model-providers", handlers.AI.ListProviders)
 	mux.HandleFunc("GET /api/v1/ai/model-providers/{providerName}/models", handlers.AI.ListProviderModels)
@@ -53,6 +55,7 @@ func NewRouter(appLogger *slog.Logger, authService *service.AuthService, handler
 	mux.HandleFunc("POST /api/v1/subjects", handlers.AI.CreateSubject)
 	mux.HandleFunc("POST /api/v1/wrong-questions/classification", handlers.Question.Reclassify)
 	mux.HandleFunc("GET /api/v1/ai/chapters", handlers.AI.ListChapters)
+	mux.HandleFunc("POST /api/v1/ai/solve-question", handlers.AI.SolveQuestion)
 	mux.HandleFunc("POST /api/v1/ai/analyze-wrong-question", handlers.AI.AnalyzeWrongQuestion)
 	mux.HandleFunc("POST /api/v1/wrong-questions", handlers.Question.Create)
 	mux.HandleFunc("GET /api/v1/wrong-questions", handlers.Question.List)
@@ -64,6 +67,9 @@ func NewRouter(appLogger *slog.Logger, authService *service.AuthService, handler
 	mux.HandleFunc("POST /api/v1/wrong-questions/{questionID}/similar", handlers.Question.Similar)
 
 	mux.HandleFunc("GET /api/v1/mobile/latest-version", handlers.Mobile.GetLatestVersion)
+	if handlers.Study != nil {
+		mux.Handle("/api/v1/study/", handlers.Study)
+	}
 
 	return middleware.Chain(
 		mux,

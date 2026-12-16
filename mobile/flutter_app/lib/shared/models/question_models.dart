@@ -6,6 +6,7 @@ import 'json_helpers.dart';
 class QuestionJson {
   const QuestionJson({
     this.questionCore = '',
+    this.structure = const {},
     this.standardSolution = '',
     this.wrongSolution = '',
   });
@@ -14,20 +15,56 @@ class QuestionJson {
   final String standardSolution;
   final String wrongSolution;
 
+  final Map<String, dynamic> structure;
+
   QuestionJson copyWith({
+    Map<String, dynamic>? structure,
     String? questionCore,
     String? standardSolution,
     String? wrongSolution,
   }) {
     return QuestionJson(
       questionCore: questionCore ?? this.questionCore,
+      structure: structure ?? this.structure,
       standardSolution: standardSolution ?? this.standardSolution,
       wrongSolution: wrongSolution ?? this.wrongSolution,
     );
   }
 
-  factory QuestionJson.fromJson(Map<String, dynamic> json) {
+  factory QuestionJson.fromJson(Map<String, dynamic> json, {int? imageId}) {
+    final regions = json['source_regions'] is List
+        ? asObjectList(json['source_regions'], (r) => r)
+        : null;
+    final figures = json['figures'] is List
+        ? (json['figures'] as List).cast<dynamic>()
+        : null;
+    final synthesize =
+        (regions == null || regions.isEmpty) &&
+        figures != null &&
+        figures.isNotEmpty &&
+        imageId != null &&
+        imageId > 0;
+    final resolvedRegions = synthesize
+        ? <Map<String, dynamic>>[
+            {
+              'document_id': 0,
+              'page': 1,
+              'file_id': imageId,
+              'x': 0,
+              'y': 0,
+              'width': 1,
+              'height': 1,
+              'figures': figures,
+            },
+          ]
+        : regions;
     return QuestionJson(
+      structure: {
+        if (json['question_type'] is String)
+          'question_type': json['question_type'],
+        if (json['options'] is List) 'options': asStringList(json['options']),
+        if (resolvedRegions != null) 'source_regions': resolvedRegions,
+      },
       questionCore: asString(json['question_core']),
       standardSolution: asString(json['standard_solution']),
       wrongSolution: asString(json['wrong_solution']),
@@ -36,6 +73,7 @@ class QuestionJson {
 
   Map<String, dynamic> toJson() {
     return {
+      ...structure,
       'question_core': questionCore,
       'standard_solution': standardSolution,
       'wrong_solution': wrongSolution,
@@ -229,6 +267,9 @@ class QuestionDraft {
   }
 
   factory QuestionDraft.fromJson(Map<String, dynamic> json) {
+    final sourceImageId = json['source_image_id'] == null
+        ? null
+        : asInt(json['source_image_id']);
     return QuestionDraft(
       classification: Classification.fromJson(json),
       warnings: asStringList(json['warnings']),
@@ -238,14 +279,15 @@ class QuestionDraft {
       sourceType: SourceType.fromValue(
         asString(json['source_type'], SourceType.manual.value),
       ),
-      sourceImageId: json['source_image_id'] == null
-          ? null
-          : asInt(json['source_image_id']),
+      sourceImageId: sourceImageId,
       sourceImageUrl: asString(json['source_image_url']),
       subject: asString(json['subject']),
       chapter: asString(json['chapter']),
       chapterLocked: asBool(json['chapter_locked']),
-      questionJson: QuestionJson.fromJson(asJsonMap(json['question_json'])),
+      questionJson: QuestionJson.fromJson(
+        asJsonMap(json['question_json']),
+        imageId: sourceImageId,
+      ),
       tags: TagGroups.fromJson(asJsonMap(json['tags'])),
       semanticSummary: asString(json['semantic_summary']),
       mistakeSummary: asString(json['mistake_summary']),
@@ -459,6 +501,7 @@ class QuestionListItem {
 
 class QuestionDetail extends QuestionListItem {
   const QuestionDetail({
+    this.structure = const {},
     super.classification,
     required super.questionId,
     required super.questionCore,
@@ -485,14 +528,18 @@ class QuestionDetail extends QuestionListItem {
   final SourceType sourceType;
   final String updatedAt;
 
+  final Map<String, dynamic> structure;
+
   factory QuestionDetail.fromJson(Map<String, dynamic> json) {
+    final sourceImageId = json['source_image_id'] == null
+        ? null
+        : asInt(json['source_image_id']);
     return QuestionDetail(
+      structure: QuestionJson.fromJson(json, imageId: sourceImageId).structure,
       classification: Classification.fromJson(json),
       questionId: asInt(json['question_id']),
       questionCore: asString(json['question_core']),
-      sourceImageId: json['source_image_id'] == null
-          ? null
-          : asInt(json['source_image_id']),
+      sourceImageId: sourceImageId,
       sourceImageUrl: asString(json['source_image_url']),
       subject: asString(json['subject']),
       chapter: asString(json['chapter']),
@@ -519,7 +566,7 @@ class SimilarQuestionRequest {
     this.recallScope = 'course',
     required this.vectorType,
     this.limit = 10,
-    this.useTagFilter = true,
+    this.useTagFilter = false,
   });
 
   final String recallScope;
@@ -737,9 +784,12 @@ class RecognizedWrongQuestion {
   final QuestionJson questionJson;
   final OcrContext ocrContext;
 
-  factory RecognizedWrongQuestion.fromJson(Map<String, dynamic> json) {
+  factory RecognizedWrongQuestion.fromJson(
+    Map<String, dynamic> json, {
+    int? imageId,
+  }) {
     return RecognizedWrongQuestion(
-      questionJson: QuestionJson.fromJson(json),
+      questionJson: QuestionJson.fromJson(json, imageId: imageId),
       ocrContext: OcrContext.fromJson(json),
     );
   }

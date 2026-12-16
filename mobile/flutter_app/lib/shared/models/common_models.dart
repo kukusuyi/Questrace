@@ -48,7 +48,7 @@ enum MasteryStatus {
 
 enum SimilarityType {
   tag('tag'),
-  semantic('semantic'),
+  knowledge('knowledge'),
   mistake('mistake'),
   hybrid('hybrid');
 
@@ -65,7 +65,7 @@ enum SimilarityType {
 }
 
 enum VectorType {
-  semantic('semantic', '语义相似'),
+  knowledge('knowledge', '知识点、方法、题型'),
   mistake('mistake', '错误模式相似');
 
   const VectorType(this.value, this.label);
@@ -76,7 +76,7 @@ enum VectorType {
   static VectorType fromValue(String raw) {
     return VectorType.values.firstWhere(
       (item) => item.value == raw,
-      orElse: () => VectorType.semantic,
+      orElse: () => VectorType.knowledge,
     );
   }
 }

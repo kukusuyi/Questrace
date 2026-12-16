@@ -1,0 +1,6 @@
+{
+  "platform": "all",
+  "deviceIds": [],
+  "deviceTimeout": 30,
+  "androidWirelessEndpoints": []
+}

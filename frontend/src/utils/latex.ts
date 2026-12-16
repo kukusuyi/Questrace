@@ -5,17 +5,16 @@ export const latexDelimiters = [
   { left: '\\(', right: '\\)', display: false },
 ]
 
-const rawLatexCommandPattern = /\\[a-zA-Z]+/
-const explicitLatexDelimiterPattern = /(\$\$[\s\S]*\$\$|\\\[[\s\S]*\\\]|(?<!\\)\$[^$]+(?<!\\)\$|\\\([\s\S]*\\\))/
-const optionPrefixPattern = /^([A-Za-z]\s*[.、)|]|[0-9]+\s*[.、)])\s+/
+const explicitLatexDelimiterPattern = /(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|(?<!\\)\$[^$]+(?<!\\)\$|\\\([\s\S]*?\\\))/
+const optionPrefixPattern = /^\s*([A-Za-z]\s*[.、)|]|[0-9]+\s*[.、)])\s+/
 const mathDominantPattern = /^[A-Za-z0-9\s\\{}[\]()_^|=+\-*/<>,.:;'`~!?%&]+$/
 const cjkPattern = /[\u3400-\u9fff]/
 const cjkSeparatorPattern = /([\u3400-\u9fff\u3000-\u303f\uff00-\uffef])/
 const mathSignalPattern =
   /\\[a-zA-Z]+|[_^=<>]|(?:\b[a-zA-Z]+\s*\([^)]*\))|(?:[A-Za-z0-9)][+\-*/][A-Za-z0-9(])/
 
-function containsExplicitLatexDelimiters(line: string) {
-  return explicitLatexDelimiterPattern.test(line)
+export function hasMath(content = '') {
+  return explicitLatexDelimiterPattern.test(content) || mathSignalPattern.test(content)
 }
 
 function isMathDominantLine(line: string) {
@@ -28,52 +27,17 @@ function wrapRawLatexLine(line: string) {
     return line
   }
 
-  const leadingWhitespace = line.match(/^\s*/)?.[0] ?? ''
-  const optionPrefixMatch = trimmed.match(optionPrefixPattern)
-  const optionPrefix = optionPrefixMatch?.[0] ?? ''
-  const body = trimmed.slice(optionPrefix.length).trim()
-
-  if (body && !containsExplicitLatexDelimiters(trimmed) && isMathDominantLine(body)) {
-    if (rawLatexCommandPattern.test(body) || mathSignalPattern.test(body)) {
-      return `${leadingWhitespace}${optionPrefix}\\(${body}\\)`
-    }
+  const prefix = line.match(optionPrefixPattern)?.[0] ?? ''
+  const body = line.slice(prefix.length)
+  if (isMathDominantLine(body)) {
+    return prefix + wrapChunkIfNeeded(body)
   }
 
-  return wrapInlineRawLatex(line)
-}
-
-function splitByExplicitLatexDelimiters(line: string) {
-  const segments: Array<{ value: string; isExplicitMath: boolean }> = []
-  let cursor = 0
-
-  for (const match of line.matchAll(new RegExp(explicitLatexDelimiterPattern, 'g'))) {
-    const matched = match[0] ?? ''
-    const start = match.index ?? 0
-    if (start > cursor) {
-      segments.push({ value: line.slice(cursor, start), isExplicitMath: false })
-    }
-    segments.push({ value: matched, isExplicitMath: true })
-    cursor = start + matched.length
-  }
-
-  if (cursor < line.length) {
-    segments.push({ value: line.slice(cursor), isExplicitMath: false })
-  }
-
-  return segments
-}
-
-function shouldWrapRawMathChunk(chunk: string) {
-  const trimmed = chunk.trim()
-  if (!trimmed || containsExplicitLatexDelimiters(trimmed)) {
-    return false
-  }
-
-  return rawLatexCommandPattern.test(trimmed) || mathSignalPattern.test(trimmed)
+  return line.split(cjkSeparatorPattern).map(wrapChunkIfNeeded).join('')
 }
 
 function wrapChunkIfNeeded(chunk: string) {
-  if (!shouldWrapRawMathChunk(chunk)) {
+  if (!mathSignalPattern.test(chunk)) {
     return chunk
   }
 
@@ -83,24 +47,61 @@ function wrapChunkIfNeeded(chunk: string) {
   return `${leadingWhitespace}\\(${trimmed}\\)${trailingWhitespace}`
 }
 
-function wrapInlineRawLatex(line: string) {
-  return splitByExplicitLatexDelimiters(line)
-    .map((segment) => {
-      if (segment.isExplicitMath) {
-        return segment.value
-      }
+function normalizeLineBreaks(content: string) {
+  let normalized = ''
 
-      return segment.value
-        .split(cjkSeparatorPattern)
-        .map((chunk) => (cjkSeparatorPattern.test(chunk) ? chunk : wrapChunkIfNeeded(chunk)))
-        .join('')
-    })
-    .join('')
+  for (let index = 0; index < content.length; index += 1) {
+    const char = content[index]
+    const next = content[index + 1]
+
+    if (char === '\r') {
+      if (next === '\n') {
+        index += 1
+      }
+      normalized += '\n'
+      continue
+    }
+
+    if (char !== '\\') {
+      normalized += char
+      continue
+    }
+
+    // 保留 LaTeX 换行命令（\\）成对出现，避免把第二个反斜杠误判为转义换行。
+    if (next === '\\') {
+      normalized += '\\\\'
+      index += 1
+      continue
+    }
+
+    // 字面量 \r\n 是完整转义序列，即使下一行以英文字母开头也应还原为换行。
+    if (next === 'r' && content[index + 2] === '\\' && content[index + 3] === 'n') {
+      normalized += '\n'
+      index += 3
+      continue
+    }
+
+    // \n、\r 后紧跟英文字母时可能是 LaTeX 命令前缀（如 \neq、\right），保持原样。
+    if ((next === 'n' || next === 'r') && !/[a-z]/.test(content[index + 2] ?? '')) {
+      normalized += '\n'
+      index += 1
+      continue
+    }
+
+    normalized += char
+  }
+
+  return normalized
 }
 
 export function normalizeLatexContent(content: string) {
-  return content
-    .split(/\r?\n/)
-    .map(wrapRawLatexLine)
-    .join('\n')
+  const normalizedLineBreaks = normalizeLineBreaks(content)
+
+  // 先保留显式公式（含跨行公式），只在公式之外逐行识别无定界符的数学表达式。
+  return normalizedLineBreaks
+    .split(explicitLatexDelimiterPattern)
+    .map((segment, index) =>
+      index % 2 ? segment : segment.split('\n').map(wrapRawLatexLine).join('\n'),
+    )
+    .join('')
 }

@@ -3,10 +3,9 @@
     <ClassificationBadge :item="item"/>
     <div class="similar-head">
       <div>
-        <div class="meta-text">相似类型 · {{ item.similarity_type }}</div>
         <h3>{{ truncateText(item.question_core, 120) }}</h3>
       </div>
-      <div class="score-block">
+      <div v-if="item.similarity_type !== 'tag'" class="score-block">
         <span class="meta-text">相似度</span>
         <strong>{{ item.score.toFixed(2) }}</strong>
       </div>
@@ -14,11 +13,7 @@
 
     <TagGroup :tags="item.tags" @tag-click="handleTagClick" />
 
-    <div class="reason-block">
-      <div class="meta-text">命中标签</div>
-      <div>{{ item.matched_tags.length ? item.matched_tags.join(' / ') : '暂无命中标签说明' }}</div>
-      <div class="meta-text reason">{{ item.reason || '后端暂未返回相似原因摘要。' }}</div>
-    </div>
+    <div class="reason">{{ item.reason }}</div>
 
     <div class="actions">
       <RouterLink :to="`/questions/${item.question_id}`">
@@ -84,12 +79,9 @@ function handleTagClick(payload: { type: string; name: string }) {
   color: var(--primary);
 }
 
-.reason-block {
-  display: grid;
-  gap: 8px;
-}
-
 .reason {
+  white-space: pre-line;
+  color: var(--primary);
   line-height: 1.6;
 }
 

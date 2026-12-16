@@ -1,10 +1,12 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
+import '../../shared/widgets/question_structure.dart';
 import '../../shared/models/classification.dart';
 import '../../shared/widgets/subject_picker.dart';
 import '../../shared/widgets/solution_ocr_button.dart';
 import 'package:questrace_flutter/core/network/api_exception.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import '../../shared/utils/question_navigation.dart';
 
 import '../../shared/models/common_models.dart';
 import '../../shared/models/question_models.dart';
@@ -12,6 +14,7 @@ import '../../shared/widgets/latex_review_field.dart';
 import '../../shared/widgets/remote_image_card.dart';
 import '../../shared/widgets/tag_groups_editor.dart';
 import '../question_list/question_repository.dart';
+import '../study/study_repository.dart';
 
 class QuestionEditPage extends ConsumerStatefulWidget {
   const QuestionEditPage({super.key, required this.questionId});
@@ -26,6 +29,7 @@ class _QuestionEditPageState extends ConsumerState<QuestionEditPage> {
   Classification _classification = const Classification();
   final _subjectController = TextEditingController();
   final _chapterController = TextEditingController();
+  Map<String, dynamic> _structure = const {};
   final _questionCoreController = TextEditingController();
   final _standardSolutionController = TextEditingController();
   final _wrongSolutionController = TextEditingController();
@@ -110,6 +114,16 @@ class _QuestionEditPageState extends ConsumerState<QuestionEditPage> {
                         onChanged: (_) {},
                       ),
                       const SizedBox(height: 12),
+                      QuestionParts(
+                        value: _structure,
+                        recoveryCore: _questionCoreController,
+                        imageId: data.sourceImageId,
+                        imageUrl: data.sourceImageUrl,
+                        showType: true,
+                        onChanged: (next) {
+                          setState(() => _structure = next);
+                        },
+                      ),
                       LatexReviewField(
                         title: '标准解',
                         controller: _standardSolutionController,
@@ -151,8 +165,8 @@ class _QuestionEditPageState extends ConsumerState<QuestionEditPage> {
                         onChanged: () {},
                       ),
                       const SizedBox(height: 16),
-                      DropdownButtonFormField<MasteryStatus>(
-                        initialValue: _masteryStatus,
+                      AppDropdown<MasteryStatus>(
+                        value: _masteryStatus,
                         decoration: const InputDecoration(labelText: '掌握状态'),
                         items: MasteryStatus.values
                             .map(
@@ -198,7 +212,9 @@ class _QuestionEditPageState extends ConsumerState<QuestionEditPage> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () => context.pop(),
+                      onPressed: _saving
+                          ? null
+                          : () => leaveQuestionEditor(context, widget.questionId),
                       child: const Text('取消'),
                     ),
                   ),
@@ -226,6 +242,7 @@ class _QuestionEditPageState extends ConsumerState<QuestionEditPage> {
     _classification = detail.classification;
     _subjectController.text = detail.subject;
     _chapterController.text = detail.chapter;
+    _structure = detail.structure;
     _questionCoreController.text = detail.questionCore;
     _standardSolutionController.text = detail.standardSolution;
     _wrongSolutionController.text = detail.wrongSolution;
@@ -266,6 +283,7 @@ class _QuestionEditPageState extends ConsumerState<QuestionEditPage> {
             UpdateWrongQuestionPayload(
               classification: _classification,
               questionJson: QuestionJson(
+                structure: _structure,
                 questionCore: _questionCoreController.text.trim(),
                 standardSolution: _standardSolutionController.text.trim(),
                 wrongSolution: _wrongSolutionController.text.trim(),
@@ -287,16 +305,15 @@ class _QuestionEditPageState extends ConsumerState<QuestionEditPage> {
             ),
           );
 
+      if (!mounted) return;
       ref.invalidate(questionDetailProvider(widget.questionId));
+      ref.invalidate(studyQuestionProvider(widget.questionId));
       ref.invalidate(questionListProvider(const ListQuestionFilter()));
 
-      if (!mounted) {
-        return;
-      }
-
       _showMessage('错题更新成功');
-      context.go('/questions/${widget.questionId}');
+      leaveQuestionEditor(context, widget.questionId);
     } catch (error) {
+      if (!mounted) return;
       _showMessage('错题更新失败：${describeError(error)}');
     } finally {
       if (mounted) {

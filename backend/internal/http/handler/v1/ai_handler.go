@@ -66,3 +66,18 @@ func (h *AIHandler) ListChapters(w http.ResponseWriter, r *http.Request) {
 
 	dto.WriteSuccess(w, response)
 }
+
+func (h *AIHandler) SolveQuestion(w http.ResponseWriter, r *http.Request) {
+	var req dto.SolveQuestionRequest
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := dto.DecodeJSON(r, &req); err != nil {
+		dto.HandleError(w, err)
+		return
+	}
+	response, err := h.service.SolveQuestion(r.Context(), req)
+	if err != nil {
+		dto.HandleError(w, err)
+		return
+	}
+	dto.WriteSuccess(w, response)
+}

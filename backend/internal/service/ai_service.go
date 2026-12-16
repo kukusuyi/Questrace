@@ -83,11 +83,19 @@ func (s *AIService) ListProviders() dto.AIProviderListResponse {
 	configs := s.registry.Providers()
 	items := make([]dto.AIProviderItem, 0, len(configs))
 	for _, item := range configs {
-		items = append(items, dto.AIProviderItem{
+		itemDTO := dto.AIProviderItem{
 			ProviderName:    item.Name,
 			ProviderType:    item.ProviderType,
+			BaseURL:         item.BaseURL,
 			ConfiguredModel: item.Model,
-		})
+		}
+		// Older clients preselect the first entry. Keep incomplete entries
+		// discoverable without making one the default.
+		if item.Name == s.defaultProviderName {
+			items = append([]dto.AIProviderItem{itemDTO}, items...)
+		} else {
+			items = append(items, itemDTO)
+		}
 	}
 
 	return dto.AIProviderListResponse{List: items}
@@ -357,7 +365,13 @@ func (s *AIService) resolveAnalyzeRequest(req dto.AnalyzeWrongQuestionRequest) (
 		req.ProviderName = s.defaultProviderName
 	}
 	if req.ModelName == "" {
-		req.ModelName = s.defaultProviderModel
+		if req.ProviderName == s.defaultProviderName {
+			req.ModelName = s.defaultProviderModel
+		} else if p, ok := s.registry.Provider(req.ProviderName); ok {
+			req.ModelName = p.Config().Model
+		} else {
+			return dto.AnalyzeWrongQuestionRequest{}, apperrors.New(http.StatusNotFound, 40405, "模型厂商不存在")
+		}
 	}
 
 	if err := validator.RequireString(req.ProviderName, "provider_name"); err != nil {
@@ -475,16 +489,15 @@ func buildAnalyzeSystemPrompt(basePrompt string) string {
 附加规则：
 1. semantic_summary 必须是 1 到 2 句中文摘要，概括题目考察内容与结构，不要照抄原题全文。
 2. 如果 wrong_solution 为空，mistake_summary 应输出空字符串。
-3. 如果 wrong_solution 非空，mistake_summary 应用中文概括错误思路或错误步骤，不要直接复制 wrong_solution。
+3. 如果 wrong_solution 非空，mistake_summary 用中文写成“条件：决定解法的关键约束；错误：具体在哪一步误用了什么规则或遗漏了什么条件”。只写有证据的部分，省略题面背景和无关数值，不猜测动机，不照抄错解。
 4. 所有字段必须存在，数组为空时返回 []。
-5. 只输出 JSON，不要输出 Markdown，不要输出解释。`
+5. 只输出 JSON，不要输出 Markdown，不要输出解释。
+6. JSON 字符串内的换行使用标准转义 \n，不要输出字面量 \\n；LaTeX 反斜线按 JSON 规则正确转义。`
 }
 
 func parseAnalyzeChapterRouteResult(raw string) (string, error) {
-	cleaned := stripAnalyzeMarkdownJSON(strings.TrimSpace(raw))
-
 	var result llmAnalyzeChapterRouteResult
-	if err := json.Unmarshal([]byte(cleaned), &result); err != nil {
+	if err := parseAIJSON(raw, &result); err != nil {
 		return "", err
 	}
 
@@ -494,10 +507,8 @@ func parseAnalyzeChapterRouteResult(raw string) (string, error) {
 }
 
 func parseAnalyzeResult(raw string, wrongSolution string) (llmAnalyzeResult, error) {
-	cleaned := stripAnalyzeMarkdownJSON(strings.TrimSpace(raw))
-
 	var result llmAnalyzeResult
-	if err := json.Unmarshal([]byte(cleaned), &result); err != nil {
+	if err := parseAIJSON(raw, &result); err != nil {
 		return llmAnalyzeResult{}, err
 	}
 
@@ -549,22 +560,6 @@ func normalizeAnalyzeStringSlice(values []string) []string {
 	}
 
 	return result
-}
-
-func stripAnalyzeMarkdownJSON(s string) string {
-	if strings.HasPrefix(s, "```json") {
-		s = strings.TrimPrefix(s, "```json")
-		s = strings.TrimSpace(s)
-	}
-	if strings.HasPrefix(s, "```") {
-		s = strings.TrimPrefix(s, "```")
-		s = strings.TrimSpace(s)
-	}
-	if strings.HasSuffix(s, "```") {
-		s = strings.TrimSuffix(s, "```")
-		s = strings.TrimSpace(s)
-	}
-	return s
 }
 
 func loadChapterRouterPrompt() (string, error) {

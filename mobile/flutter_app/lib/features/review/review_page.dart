@@ -1,3 +1,5 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
+import '../../shared/widgets/question_structure.dart';
 import '../../shared/models/classification.dart';
 import '../../shared/widgets/subject_picker.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +16,8 @@ import '../../shared/widgets/tag_filter.dart';
 import '../../shared/models/common_models.dart';
 import '../question_list/question_repository.dart';
 import '../dashboard/dashboard_repository.dart';
+import '../study/practice_flow.dart';
+import '../study/study_repository.dart';
 
 class ReviewPage extends ConsumerStatefulWidget {
   const ReviewPage({super.key, this.sessionId});
@@ -89,6 +93,25 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     note.clear();
     submission =
         '${DateTime.now().microsecondsSinceEpoch}-${widget.sessionId}-${current?['question_id']}';
+  }
+
+  Future<void> _solveRemaining() async {
+    setState(() => busy = true);
+    try {
+      final id = await startPractice(ref.read(studyRepositoryProvider), {
+        'mode': 'practice',
+        'question_ids': [
+          for (final item in items)
+            if (item['result'] == '' && item['deleted'] != true)
+              item['question_id'],
+        ].take(100).toList(),
+      });
+      if (mounted) context.pushReplacement('/practice/$id');
+    } catch (e) {
+      if (mounted) setState(() => error = describeError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> _create() async {
@@ -249,12 +272,30 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                       if (Classification.fromJson(q).statusLabel.isNotEmpty)
                         Text(Classification.fromJson(q).statusLabel),
                       LatexBlock(q['question_core'] as String),
+                      QuestionParts(value: q),
                       if ((q['source_image_url'] as String).isNotEmpty)
-                        RemoteImageCard(
-                          imageUrl: q['source_image_url'] as String,
+                        ExpansionTile(
+                          title: const Text('查看原图'),
+                          children: [
+                            RemoteImageCard(
+                              imageUrl: q['source_image_url'] as String,
+                            ),
+                          ],
                         ),
                       const SizedBox(height: 16),
-                      if (!revealed)
+                      if (!revealed &&
+                          isMathSubject(Classification.fromJson(q))) ...[
+                        FilledButton(
+                          onPressed: busy ? null : _solveRemaining,
+                          child: const Text('用剩余题目新建练习'),
+                        ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => setState(() => revealed = true),
+                          child: const Text('继续旧版自评'),
+                        ),
+                      ] else if (!revealed)
                         FilledButton(
                           onPressed: () => setState(() => revealed = true),
                           child: const Text('完成思考，查看答案'),
@@ -302,7 +343,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                       '待复习 ${summary?['due'] ?? 0} 题',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
-                    const Text('优先到期题目，再补未掌握和学习中的题目。连续三次到期答对后标为已掌握。'),
+                    const SizedBox(height: 16),
                     SubjectPicker(
                       value: classification,
                       chapter: chapter,
@@ -314,41 +355,59 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                       }),
                     ),
                     const SizedBox(height: 12),
-                    TagFilter(
-                      subjectId: classification.subjectId,
-                      courseId: classification.courseId,
-                      selected: tags,
-                      onChanged: (v) => setState(() => tags = v),
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: mastery,
-                      decoration: const InputDecoration(labelText: '掌握状态'),
-                      items: [
-                        const DropdownMenuItem(
-                          value: '',
-                          child: Text('到期及待掌握'),
+                    if (isMathSubject(classification))
+                      FilledButton(
+                        onPressed: () => context.go(
+                          Uri(
+                            path: '/practice',
+                            queryParameters: {
+                              'strategy': 'targeted',
+                              'subject_id': classification.subjectId,
+                              'chapter': chapter,
+                            },
+                          ).toString(),
                         ),
-                        for (final m in MasteryStatus.values)
-                          DropdownMenuItem(
-                            value: m.value,
-                            child: Text(m.label),
+                        child: const Text('进入数学专项练习'),
+                      )
+                    else ...[
+                      TagFilter(
+                        subjectId: classification.subjectId,
+                        courseId: classification.courseId,
+                        selected: tags,
+                        onChanged: (v) => setState(() => tags = v),
+                      ),
+                      const SizedBox(height: 12),
+                      AppDropdown<String>(
+                        value: mastery,
+                        decoration: const InputDecoration(labelText: '掌握状态'),
+                        items: [
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('到期及待掌握'),
                           ),
-                      ],
-                      onChanged: (v) => setState(() => mastery = v ?? ''),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      initialValue: '10',
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '题数（1–100）'),
-                      onChanged: (v) => count = int.tryParse(v) ?? 0,
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: busy ? null : _create,
-                      child: const Text('自动组卷并开始'),
-                    ),
+                          for (final m in MasteryStatus.values)
+                            DropdownMenuItem(
+                              value: m.value,
+                              child: Text(m.label),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() => mastery = v ?? ''),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        initialValue: '10',
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: '题数（1–100）',
+                        ),
+                        onChanged: (v) => count = int.tryParse(v) ?? 0,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: busy ? null : _create,
+                        child: const Text('自动组卷并开始'),
+                      ),
+                    ],
                   ]),
                   panel([
                     const Text('我的练习'),

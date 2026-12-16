@@ -11,8 +11,9 @@ import 'package:questrace_flutter/shared/models/common_models.dart';
 import 'package:questrace_flutter/shared/models/question_models.dart';
 
 void main() {
-  testWidgets('wraps LaTeX content in question detail sections',
-      (tester) async {
+  testWidgets('wraps LaTeX content in question detail sections', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -38,12 +39,14 @@ void main() {
             widget is SingleChildScrollView &&
             widget.scrollDirection == Axis.horizontal,
       ),
-      findsWidgets,
+      findsNothing,
     );
     expect(tester.takeException(), isNull);
     expect(find.textContaining('掌握状态：未掌握'), findsOneWidget);
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('goldens/question_detail.png'));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/question_detail.png'),
+    );
   });
 }
 

@@ -48,6 +48,17 @@ func (p *Publisher) URL() string {
 	return fmt.Sprintf("http://%s:%d", s.Hostname, s.Port)
 }
 
+// mdnsAdvertisement names the DNS-SD record the publisher registers. The
+// domain must stay free of a trailing dot: zeroconf checks whether
+// trimDot(hostname) already ends in entry.Domain verbatim before appending the
+// domain, and a "local." domain never matches the trimmed host. Passing
+// "local." therefore makes the library append the domain a second time and
+// advertises "questrace-….local.local.", which phones then keep as their API
+// host. "local" matches and leaves the single-dot hostname alone.
+func mdnsAdvertisement(s Status) (instance, service, domain, host string) {
+	return "Questrace-" + s.DeviceID, "_questrace._tcp", "local", s.Hostname + "."
+}
+
 // virtualAdapterMarkers identify adapters that hold a private address but cannot
 // be reached from a phone on the same Wi-Fi: hypervisor switches (Hyper-V, WSL,
 // VMware, VirtualBox), container bridges, VPN and tunnel interfaces, and the
@@ -179,7 +190,8 @@ func (p *Publisher) Run(ctx context.Context) {
 			return
 		}
 		var err error
-		server, err = zeroconf.RegisterProxy("Questrace-"+s.DeviceID, "_questrace._tcp", "local.", s.Port, s.Hostname+".", ips, []string{"id=" + s.DeviceID, "version=1", "path=/"}, ifaces)
+		instance, service, domain, host := mdnsAdvertisement(s)
+		server, err = zeroconf.RegisterProxy(instance, service, domain, s.Port, host, ips, []string{"id=" + s.DeviceID, "version=1", "path=/"}, ifaces)
 		if err != nil {
 			p.setState("unavailable")
 		} else {

@@ -21,8 +21,8 @@ func NewSQLiteAIAnalysisRecordRepository(db *sql.DB) *SQLiteAIAnalysisRecordRepo
 func (r *SQLiteAIAnalysisRecordRepository) Create(record model.AIAnalysisRecord) (model.AIAnalysisRecord, error) {
 	result, err := r.db.Exec(
 		`INSERT INTO ai_analysis_record
-		(user_id, question_id, provider_name, model_name, analysis_type, input_question_json, output_tags_json, semantic_summary, mistake_summary, status, error_message)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(id,user_id, question_id, provider_name, model_name, analysis_type, input_question_json, output_tags_json, semantic_summary, mistake_summary, status, error_message)
+		VALUES ((SELECT (coalesce((SELECT max(id) FROM ai_analysis_record),0)/4096+1)*4096+slot FROM sync_node WHERE slot>=0),?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		record.UserID,
 		nullableInt64(record.QuestionID),
 		record.ProviderName,

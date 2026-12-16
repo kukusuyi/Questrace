@@ -1,3 +1,4 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
 import 'package:go_router/go_router.dart';
 import 'package:questrace_flutter/core/network/api_exception.dart';
 import 'package:flutter/material.dart';
@@ -67,8 +68,8 @@ class _TagManagePageState extends ConsumerState<TagManagePage> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    DropdownButtonFormField<TagType?>(
-                      initialValue: _selectedType,
+                    AppDropdown<TagType?>(
+                      value: _selectedType,
                       decoration: const InputDecoration(labelText: '标签类型'),
                       items: [
                         const DropdownMenuItem<TagType?>(
@@ -260,8 +261,8 @@ class _TagManagePageState extends ConsumerState<TagManagePage> {
                     textInputAction: TextInputAction.next,
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<TagType>(
-                    initialValue: _createType,
+                  AppDropdown<TagType>(
+                    value: _createType,
                     decoration: const InputDecoration(labelText: '标签类型'),
                     items: TagType.values
                         .map(

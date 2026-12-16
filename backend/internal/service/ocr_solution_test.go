@@ -37,3 +37,16 @@ func TestSolutionOCRRejectsMalformedResponseAndUnknownPurpose(t *testing.T) {
 		t.Fatal("invalid purpose called provider")
 	}
 }
+
+func TestSolutionOCRNormalizesLiteralNewlinesAndPreservesLatex(t *testing.T) {
+	c := &stubOCRClient{response: `{"question_core":"忽略","standard_solution":"第一行\\n第二行，$\\rightarrow$，$x \\\\ y$","wrong_solution":"忽略","ocr_confidence":"high","uncertain_parts":[]}`}
+	s := &OCRService{client: c}
+	r, err := s.Recognize(context.Background(), dto.OCRWrongQuestionRequest{ImageID: 1, ImageURL: "image", Purpose: "solution"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "第一行\n第二行，" + `$\rightarrow$` + "，" + `$x \\ y$`
+	if r.StandardSolution != want || r.QuestionCore != "" || r.WrongSolution != "" {
+		t.Fatalf("unexpected result %+v, want solution %q", r, want)
+	}
+}

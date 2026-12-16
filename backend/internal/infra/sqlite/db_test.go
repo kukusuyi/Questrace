@@ -171,3 +171,39 @@ func TestV3UpgradeDefaultsStageWithoutReclassifying(t *testing.T) {
 		t.Fatal(backups)
 	}
 }
+
+func TestV7UpgradeKeepsOnlyMistakeVectors(t *testing.T) {
+	dir := t.TempDir()
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`
+		INSERT INTO user(id,username) VALUES(1,'existing');
+		INSERT INTO wrong_question(id,user_id,subject,question_core,semantic_summary,mistake_summary) VALUES(1,1,'math','题面','旧语义摘要','旧错因');
+		INSERT INTO local_vector(question_id,vector_type,model,dimension,content_hash,vector,format_version) VALUES
+			(1,'semantic','test',1,'semantic',x'00000000',2),
+			(1,'mistake','test',1,'mistake',x'00000000',2);
+		PRAGMA user_version=6;`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	db, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var semantic, mistake, version int
+	if err = db.QueryRow("SELECT count(*) FROM local_vector WHERE vector_type='semantic'").Scan(&semantic); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow("SELECT count(*) FROM local_vector WHERE vector_type='mistake'").Scan(&mistake); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if semantic != 0 || mistake != 1 || version != Version {
+		t.Fatalf("semantic=%d mistake=%d version=%d", semantic, mistake, version)
+	}
+}

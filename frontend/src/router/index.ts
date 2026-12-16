@@ -1,11 +1,16 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+import { afterLogin } from './navigation'
 import { settingsPageEnabled } from '@/config/features'
 import ReviewPage from '@/pages/ReviewPage.vue'
 import SetupPage from '@/pages/SetupPage.vue'
 import AuthPage from '@/pages/AuthPage.vue'
 import MainLayout from '@/layouts/MainLayout.vue'
-import DashboardPage from '@/pages/DashboardPage.vue'
+import StudyBankPage from '@/pages/StudyBankPage.vue'
+const StudyImportPage=()=>import('@/pages/StudyImportPage.vue')
+import StudyPracticePage from '@/pages/StudyPracticePage.vue'
+import StudyAttemptPage from '@/pages/StudyAttemptPage.vue'
+import StudyReportPage from '@/pages/StudyReportPage.vue'
 import QuestionAiReviewPage from '@/pages/QuestionAiReviewPage.vue'
 import QuestionCreatePage from '@/pages/QuestionCreatePage.vue'
 import QuestionDetailPage from '@/pages/QuestionDetailPage.vue'
@@ -37,12 +42,17 @@ const router = createRouter({
       meta: { requiresAuth: true },
       redirect: '/dashboard',
       children: [
+ {path:'bank',component:StudyBankPage,meta:{title:'我的题库'}},
+ {path:'bank/import',component:StudyImportPage,meta:{title:'导入学习资料'}},
+ {path:'practice',component:StudyPracticePage,meta:{title:'练习'}},
+ {path:'practice/:id',component:StudyAttemptPage,meta:{title:'答题工作区'}},
+ {path:'reports',component:StudyReportPage,meta:{title:'学习报告'}},
  {path:'reviews',component:ReviewPage,meta:{title:'复习'}},
         {
           path: 'dashboard',
           name: 'dashboard',
-          component: DashboardPage,
-          meta: { title: '学习概览' },
+          component: StudyReportPage,
+          meta: { title: '学习首页' },
         },
         {
           path: 'questions',
@@ -125,8 +135,7 @@ router.beforeEach(async (to,from) => {
   }
 
   if (to.path === '/auth' && token) {
-    const redirect = typeof to.query.redirect === 'string' ? to.query.redirect : '/dashboard'
-    return redirect
+    return afterLogin(router, to.query.redirect)
   }
 
   if (to.path === '/settings' && !settingsPageEnabled) {

@@ -3,9 +3,6 @@
     <header class="page-header">
       <div>
         <h2 class="page-title">错题详情</h2>
-        <p class="page-subtitle">
-          详情页回顾解题过程，找到下一次做对的关键。
-        </p>
       </div>
       <div v-if="detail" class="header-actions">
         <RouterLink :to="`/questions/${detail.question_id}/edit`">
@@ -23,20 +20,37 @@
     <template v-else-if="detail">
       <section class="paper-card section-card">
         <div class="section-title">题目主干</div>
-        <LatexRenderer :content="detail.question_core" allow-source-toggle />
+        <QuestionContent :question="detail" :image-id="detail.source_image_id" :image-url="detail.source_image_url" allow-source-toggle />
       </section>
-      <section class="summary-grid">
-
-
+      <section :class="{ 'summary-grid': detail.source_image_url }">
+        <div class="paper-card section-card">
+          <div class="section-title">基本信息</div>
+          <dl class="facts">
+            <dt>学科</dt><dd><ClassificationBadge :item="{ ...detail, chapter: '' }" /></dd>
+            <dt>章节</dt><dd>{{ detail.chapter || '未标注' }}</dd>
+            <template v-for="group in facts" :key="group.key">
+              <dt>{{ group.label }}</dt>
+              <dd>
+                <span v-if="!group.values.length" class="meta-text">未标注</span>
+                <template v-for="name in group.values" :key="name">
+                  <button v-if="detail.tags[group.key].includes(name)" class="tag-pill fact-tag"
+                    type="button" @click="handleTagClick({ type: group.key, name })">{{ name }}</button>
+                  <span v-else>{{ name }}</span>
+                </template>
+              </dd>
+            </template>
+          </dl>
+        </div>
         <ImagePreviewer v-if="detail.source_image_url" :src="detail.source_image_url" />
       </section>
 
-
-
       <section class="content-split">
         <div class="paper-card section-card">
-          <div class="section-title">标准解法</div>
-          <LatexRenderer :content="detail.standard_solution" allow-source-toggle />
+          <div class="section-title-row">
+            <div class="section-title">标准解法</div>
+            <AISolution v-if="learning && !detail.standard_solution?.trim()" :question="learning" persist @saved="solutionSaved" />
+          </div>
+          <LatexRenderer v-if="detail.standard_solution?.trim() || !learning" :content="detail.standard_solution" allow-source-toggle />
         </div>
 
         <div class="paper-card section-card">
@@ -57,17 +71,9 @@
         </div>
       </section>
 
-      <section class="paper-card section-card">
-        <div class="section-title">标签分组</div>
-        <TagGroup :tags="detail.tags" @tag-click="handleTagClick" />
-      </section>
-
-        <details class="paper-card summary-card"><summary>题目信息</summary>
-          <div class="meta-text">题目元信息</div>
+        <details class="paper-card summary-card"><summary>更多信息</summary>
           <el-descriptions :column="1" border>
             <el-descriptions-item label="ID">{{ detail.question_id }}</el-descriptions-item>
-            <el-descriptions-item label="学科"><ClassificationBadge :item="detail"/></el-descriptions-item>
-            <el-descriptions-item label="章节">{{ detail.chapter || '--' }}</el-descriptions-item>
             <el-descriptions-item label="来源">{{ detail.source_type }}</el-descriptions-item>
             <el-descriptions-item label="掌握状态">{{ formatMasteryStatus(detail.mastery_status) }}</el-descriptions-item>
             <el-descriptions-item label="难度">{{ detail.difficulty_level }}</el-descriptions-item>
@@ -100,16 +106,18 @@
 </template>
 
 <script setup lang="ts">
+import QuestionContent from "@/components/QuestionContent.vue"
+import AISolution from "@/components/AISolution/index.vue";
 import ClassificationBadge from "@/components/ClassificationBadge/index.vue";
 const props=defineProps<{questionId?:number}>();
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import ImagePreviewer from '@/components/ImagePreviewer/index.vue'
 import LatexRenderer from '@/components/LatexRenderer/index.vue'
 import SimilarQuestionCard from '@/components/SimilarQuestionCard/index.vue'
-import TagGroup from '@/components/TagGroup/index.vue'
+import { typeLabels, type StudyQuestion } from '@/api/study.api'
 import { httpGet } from '@/api/http'
 import { deleteQuestion, findSimilarQuestions, getQuestionDetail } from '@/api/question.api'
 import type { QuestionDetail, SimilarQuestionItem } from '@/types/question'
@@ -122,6 +130,30 @@ const loading = ref(false)
 const detail = ref<QuestionDetail | null>(null)
 const similarMessage = ref('暂未找到相似题')
 const similarList = ref<SimilarQuestionItem[]>([])
+
+const learning = ref<StudyQuestion | null>(null)
+const facts = computed(() => {
+  const tags = detail.value?.tags
+  if (!tags) return []
+  const study = learning.value
+  const format = study && (!study.legacy_wrong || study.question_type !== 'solution')
+    ? typeLabels[study.question_type] : ''
+  const unique = (values: string[]) => [...new Set(values.map(v => v.trim()).filter(Boolean))]
+  return [
+    { key: 'knowledge_points', label: '知识点', values: unique([...tags.knowledge_points, ...(study?.knowledge_points ?? [])]) },
+    { key: 'problem_type', label: '题型', values: unique([...tags.problem_type, format]) },
+    { key: 'method', label: '解题方法', values: tags.method },
+    ...(tags.mistake_reason.length ? [{ key: 'mistake_reason' as const, label: '错因', values: tags.mistake_reason }] : []),
+  ] as const
+})
+
+function solutionSaved(question: StudyQuestion) {
+  if (detail.value?.question_id !== question.id) return
+  learning.value = question
+  detail.value.standard_solution = question.standard_solution
+  detail.value.revision = question.revision
+  ElMessage.success('已保存答案与解析')
+}
 
 function getQuestionID() {
   return props.questionId||Number(route.params.id)
@@ -138,27 +170,41 @@ function handleTagClick(payload: { type: string; name: string }) {
   })
 }
 
+let request = 0
 async function loadDetail() {
+  const generation = ++request
+  const id = getQuestionID()
   detail.value = null
+  learning.value = null
   similarList.value = []
   loading.value = true
   try {
-    detail.value = await getQuestionDetail(getQuestionID())
-    if(detail.value.classification_status!=='confirmed'){similarMessage.value='请先编辑并确认题目学科，再查找相似题';return}
-    const status=await httpGet<{embedding_enabled:boolean}>('/api/v1/system/status')
-    if(!status.embedding_enabled){similarMessage.value='相似题功能尚未配置，请管理员在设置中添加 Embedding 模型';return}
-    similarMessage.value='暂未找到同学科相似题'
-    const similarResponse = await findSimilarQuestions(getQuestionID(), {
-      vector_type: 'semantic',
+    const question = await getQuestionDetail(id)
+    if (generation !== request) return
+    detail.value = question
+    loading.value = false
+    void httpGet<StudyQuestion>(`/api/v1/study/questions/${id}`).then(data => {
+      if (generation === request) learning.value = data
+    }).catch(() => { /* 旧服务仍可展示原有标签 */ })
+    if (question.classification_status !== 'confirmed') {
+      similarMessage.value = '请先确认题目学科'
+      return
+    }
+    similarMessage.value = '正在查找相似题…'
+    const similar = await findSimilarQuestions(id, {
+      vector_type: 'knowledge',
       limit: 3,
       use_tag_filter: false,
     })
-    similarList.value = similarResponse.list
-    if(similarResponse.status==='indexing')similarMessage.value='同学科题目的索引正在生成或等待重试，请稍后查看'
+    if (generation !== request) return
+    similarList.value = similar.list
+    similarMessage.value = similar.status === 'indexing' ? '同学科索引正在生成' : '暂无同学科相似题'
   } catch (error) {
-    if(detail.value)similarMessage.value=getErrorMessage(error,'相似题加载失败');else ElMessage.error(getErrorMessage(error, '错题详情加载失败'))
+    if (generation !== request) return
+    if (detail.value) similarMessage.value = getErrorMessage(error, '相似题加载失败')
+    else ElMessage.error(getErrorMessage(error, '错题详情加载失败'))
   } finally {
-    loading.value = false
+    if (generation === request) loading.value = false
   }
 }
 
@@ -195,6 +241,17 @@ watch(
 </script>
 
 <style scoped>
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px 24px;
+  margin: 0;
+}
+.facts dt { color: var(--text-secondary); }
+.facts dd { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+.fact-tag { cursor: pointer; color: var(--primary); background: var(--primary-soft); }
+
 .header-actions {
   display: flex;
   gap: 12px;

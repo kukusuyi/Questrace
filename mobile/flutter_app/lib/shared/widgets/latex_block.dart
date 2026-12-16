@@ -1,26 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 
-final RegExp _rawLatexCommandPattern = RegExp(r'\\[a-zA-Z]+');
+final RegExp _rawLatexCommandPattern = RegExp(
+  r'\\(?!(?:n|r)(?![a-z]))[a-zA-Z]+',
+);
+final RegExp _escapedLineBreakPattern = RegExp(
+  r'(?<!\\)(?:\\r\\n|\\(?:n|r)(?![a-z]))',
+);
 final RegExp _explicitLatexDelimiterPattern = RegExp(
   r'(\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$\$[\s\S]+?\$\$|\$[^$\n]+\$)',
 );
-final RegExp _optionPrefixPattern =
-    RegExp(r'^([A-Za-z]\s*[.、)|]|[0-9]+\s*[.、)])\s+');
-final RegExp _mathDominantPattern =
-    RegExp(r"^[A-Za-z0-9\s\\{}[\]()_^|=+\-*/<>,.:;'`~!?%&]+$");
-final RegExp _cjkPattern = RegExp(r'[\u3400-\u9fff]');
-final RegExp _cjkSeparatorPattern =
-    RegExp(r'([\u3400-\u9fff\u3000-\u303f\uff00-\uffef])');
-final RegExp _mathSignalPattern = RegExp(
-  r'\\[a-zA-Z]+|[_^=<>]|(?:\b[a-zA-Z]+\s*\([^)]*\))|(?:[A-Za-z0-9)][+\-*/][A-Za-z0-9(])',
+final RegExp _optionPrefixPattern = RegExp(
+  r'^([A-Za-z]\s*[.、)|]|[0-9]+\s*[.、)])\s+',
 );
+final RegExp _mathDominantPattern = RegExp(
+  r"^[A-Za-z0-9\s\\{}[\]()_^|=+\-*/<>,.:;'`~!?%&]+$",
+);
+final RegExp _cjkPattern = RegExp(r'[\u3400-\u9fff]');
+final RegExp _cjkSeparatorPattern = RegExp(
+  r'([\u3400-\u9fff\u3000-\u303f\uff00-\uffef])',
+);
+final RegExp _mathSignalPattern = RegExp(
+  r'\\(?!(?:n|r)(?![a-z]))[a-zA-Z]+|[=<>]|(?:\b[a-zA-Z]+\s*\([^)]*\))|(?:[A-Za-z0-9)][+\-*/][A-Za-z0-9(])',
+);
+final RegExp _mathScriptPattern = RegExp(r'[A-Za-z0-9)}\]]\s*[_^]');
 
 class LatexBlock extends StatelessWidget {
   const LatexBlock(
     this.content, {
     super.key,
-    this.allowHorizontalScroll = true,
+    this.allowHorizontalScroll = false,
     this.selectableText = true,
   });
 
@@ -35,7 +44,7 @@ class LatexBlock extends StatelessWidget {
       return const Text('暂无内容');
     }
 
-    final normalizedValue = _normalizeLatexContent(value);
+    final normalizedValue = normalizeLatexContent(value);
     final segments = _parseSegments(normalizedValue);
     final hasMath = segments.any((segment) => segment.isMath);
     if (!hasMath) {
@@ -80,40 +89,14 @@ class _LatexLine extends StatelessWidget {
     }
 
     if (!allowHorizontalScroll) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          return Wrap(
-            spacing: 4,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final segment in segments)
-                if (segment.isMath)
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: constraints.maxWidth,
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Math.tex(
-                        segment.value,
-                        textStyle: textStyle,
-                        onErrorFallback: (error) => Text(
-                          segment.raw,
-                          style: textStyle,
-                        ),
-                      ),
-                    ),
-                  )
-                else if (segment.value.isNotEmpty)
-                  Text(
-                    segment.value,
-                    style: textStyle,
-                  ),
-            ],
-          );
-        },
+      return Wrap(
+        spacing: 4,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final segment in segments)
+            ..._buildResponsiveSegment(segment, textStyle),
+        ],
       );
     }
 
@@ -129,18 +112,44 @@ class _LatexLine extends StatelessWidget {
               Math.tex(
                 segment.value,
                 textStyle: textStyle,
-                onErrorFallback: (error) => Text(
-                  segment.raw,
-                  style: textStyle,
-                ),
+                onErrorFallback: (error) =>
+                    Text(segment.value, style: textStyle),
               )
             else if (segment.value.isNotEmpty)
-              Text(
-                segment.value,
-                style: textStyle,
-              ),
+              Text(segment.value, style: textStyle),
         ],
       ),
+    );
+  }
+}
+
+Iterable<Widget> _buildResponsiveSegment(
+  _LatexSegment segment,
+  TextStyle? textStyle,
+) sync* {
+  if (!segment.isMath) {
+    if (segment.value.isNotEmpty) {
+      yield Text(segment.value, style: textStyle);
+    }
+    return;
+  }
+
+  final math = Math.tex(
+    segment.value,
+    textStyle: textStyle,
+    onErrorFallback: (error) => Text(segment.value, style: textStyle),
+  );
+  List<Math> parts;
+  try {
+    parts = math.texBreak().parts;
+  } catch (_) {
+    parts = [math];
+  }
+  for (final part in parts) {
+    yield FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: part,
     );
   }
 }
@@ -163,13 +172,7 @@ List<_LatexSegment> _parseSegments(String content) {
   );
   final matches = pattern.allMatches(content).toList();
   if (matches.isEmpty) {
-    return [
-      _LatexSegment(
-        value: content,
-        raw: content,
-        isMath: false,
-      ),
-    ];
+    return [_LatexSegment(value: content, raw: content, isMath: false)];
   }
 
   final segments = <_LatexSegment>[];
@@ -178,35 +181,19 @@ List<_LatexSegment> _parseSegments(String content) {
   for (final match in matches) {
     if (match.start > cursor) {
       final text = content.substring(cursor, match.start);
-      segments.add(
-        _LatexSegment(
-          value: text,
-          raw: text,
-          isMath: false,
-        ),
-      );
+      segments.add(_LatexSegment(value: text, raw: text, isMath: false));
     }
 
     final raw = match.group(0) ?? '';
     segments.add(
-      _LatexSegment(
-        value: _stripDelimiters(raw),
-        raw: raw,
-        isMath: true,
-      ),
+      _LatexSegment(value: _stripDelimiters(raw), raw: raw, isMath: true),
     );
     cursor = match.end;
   }
 
   if (cursor < content.length) {
     final text = content.substring(cursor);
-    segments.add(
-      _LatexSegment(
-        value: text,
-        raw: text,
-        isMath: false,
-      ),
-    );
+    segments.add(_LatexSegment(value: text, raw: text, isMath: false));
   }
 
   return segments;
@@ -228,8 +215,12 @@ String _stripDelimiters(String raw) {
   return raw;
 }
 
-String _normalizeLatexContent(String content) {
-  return content.split('\n').map(_wrapRawLatexLine).join('\n');
+String normalizeLatexContent(String content) {
+  final normalized = content
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAllMapped(_escapedLineBreakPattern, (_) => '\n');
+  return normalized.split('\n').map(_wrapRawLatexLine).join('\n');
 }
 
 String _wrapRawLatexLine(String line) {
@@ -245,8 +236,7 @@ String _wrapRawLatexLine(String line) {
   if (body.isNotEmpty &&
       !_containsExplicitLatexDelimiters(trimmed) &&
       _isMathDominantLine(body) &&
-      (_rawLatexCommandPattern.hasMatch(body) ||
-          _mathSignalPattern.hasMatch(body))) {
+      (_rawLatexCommandPattern.hasMatch(body) || _hasMathSignal(body))) {
     return '$leadingWhitespace$optionPrefix\\($body\\)';
   }
 
@@ -310,8 +300,11 @@ bool _shouldWrapRawMathChunk(String chunk) {
     return false;
   }
 
-  return _rawLatexCommandPattern.hasMatch(trimmed) ||
-      _mathSignalPattern.hasMatch(trimmed);
+  return _rawLatexCommandPattern.hasMatch(trimmed) || _hasMathSignal(trimmed);
+}
+
+bool _hasMathSignal(String text) {
+  return _mathSignalPattern.hasMatch(text) || _mathScriptPattern.hasMatch(text);
 }
 
 bool _containsExplicitLatexDelimiters(String line) {

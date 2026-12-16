@@ -1,4 +1,4 @@
-const {app,BrowserWindow,Tray,Menu,nativeImage,clipboard,dialog,shell}=require('electron');
+const {app,safeStorage,BrowserWindow,Tray,Menu,nativeImage,clipboard,dialog,shell}=require('electron');
 const {spawn}=require('node:child_process');
 const path=require('node:path');
 const readline=require('node:readline');
@@ -28,21 +28,36 @@ app.on('web-contents-created',(_event,contents)=>{
  contents.on('will-navigate',(event,url)=>{if(!allowed(url))event.preventDefault()});
  contents.setWindowOpenHandler(openWindow);
 });
+// The OS-wrapped key stays outside the data directory and its backups.
+function desktopKey(){
+ if(!safeStorage?.isEncryptionAvailable())return '';
+ const fs=require('node:fs'), crypto=require('node:crypto');
+ const file=path.join(app.getPath('userData'),'relay-device.v1');
+ try{
+  if(fs.existsSync(file))return safeStorage.decryptString(fs.readFileSync(file));
+  const key=crypto.randomBytes(32).toString('hex');
+  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+  fs.writeFileSync(file,safeStorage.encryptString(key),{flag:'wx',mode:0o600});
+  return key;
+ }catch{return ''}
+}
 async function boot(){
  if(quitting)return;
  let dir;
  try{dir=resolveDataDir({appDataDir:app.getPath('appData')})}catch(err){dialog.showErrorBox('无法确定数据目录',err.message);quitting=true;app.quit();return}
  const exe=path.join(app.isPackaged?path.join(process.resourcesPath,'backend'):path.join(__dirname,'resources'),branding.serverBinaryName(process.platform));
- child=spawn(exe,['--data-dir',dir,'--parent-stdio'],{stdio:['pipe','pipe','pipe'],windowsHide:true});
+ child=spawn(exe,['--data-dir',dir,'--parent-stdio','--desktop'],{stdio:['pipe','pipe','pipe'],windowsHide:true});
  // A server that already exited may close its input before our EOF reaches it.
  child.stdin.on('error',()=>{});
+ child.stdin.write?.(desktopKey()+'\n');
  let lastError='';child.stderr.on('data',b=>{lastError=(lastError+b.toString()).slice(-2000)});
  let booted=false;
  const timeout=setTimeout(()=>{if(!booted){dialog.showErrorBox('Questrace 启动超时','请检查数据目录权限及 questrace.log');quitting=true;stop()}},30000);
  child.on('error',err=>{clearTimeout(timeout);child=null;dialog.showErrorBox('无法启动 Questrace',err.message);app.quit()});
  child.on('exit',()=>{clearTimeout(timeout);clearTimeout(exitTimer);child=null;if(!quitting)dialog.showErrorBox('Questrace 服务已停止',lastError||'请重新启动程序，数据仍保存在本机。');quitting=true;app.quit()});
  const lines=readline.createInterface({input:child.stdout});
- lines.on('line',async line=>{let data;try{data=JSON.parse(line)}catch{return};if(data.event!=='ready'||booted||quitting)return;booted=true;clearTimeout(timeout);ready=data;
+ lines.on('line',async line=>{let data;try{data=JSON.parse(line)}catch{return};if(data.event==='restart'&&booted&&!quitting){app.relaunch();app.quit();return}
+ if(data.event!=='ready'||booted||quitting)return;booted=true;clearTimeout(timeout);ready=data;
  try{const response=await fetch(data.url+'/healthz');if(!response.ok)throw Error('健康检查失败');
  if(quitting)return;
  win=new BrowserWindow({width:1280,height:850,minWidth:900,minHeight:640,title:branding.windowTitle,icon:path.join(__dirname,'assets/icon.png'),webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}});
@@ -52,7 +67,9 @@ async function boot(){
  const icon=nativeImage.createFromPath(path.join(__dirname,'assets/tray.png')).resize({width:process.platform==='darwin'?22:32,height:process.platform==='darwin'?22:32});
  tray=new Tray(icon);tray.setToolTip(branding.trayTooltip);tray.setContextMenu(Menu.buildFromTemplate([{label:branding.trayOpenLabel,click:show},...data.urls.map(url=>({label:'复制 '+url,click:()=>clipboard.writeText(url)})),{type:'separator'},{label:'退出并停止服务',click:()=>app.quit()}]));tray.on('click',show);
  const refreshAddresses=async()=>{try{const response=await fetch(data.url+'/api/v1/system/status');const result=await response.json();if(quitting||!tray)return;tray.setContextMenu(Menu.buildFromTemplate([{label:branding.trayOpenLabel,click:show},...result.data.urls.map(url=>({label:'复制 '+url,click:()=>clipboard.writeText(url)})),{type:'separator'},{label:'退出并停止服务',click:()=>app.quit()}]));}catch{}};void refreshAddresses();addressTimer=setInterval(refreshAddresses,10000);
- await win.loadURL(data.url+(data.setup_token?'/setup#token='+encodeURIComponent(data.setup_token):'/'));
+ const entry=new URL(data.setup_token?'/setup':'/',data.url);
+ if(data.desktop_token)entry.hash='desktop='+encodeURIComponent(data.desktop_token)+(data.setup_token?'&token='+encodeURIComponent(data.setup_token):'');
+ await win.loadURL(entry.href);
  }catch(err){dialog.showErrorBox('Questrace 启动失败',err.message);quitting=true;stop()}
  });
 }

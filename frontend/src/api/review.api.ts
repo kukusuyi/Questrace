@@ -1,6 +1,6 @@
 import type {Classification} from '@/stores/subjects.store'
 import {httpGet,httpPost} from './http'
-export type ReviewItem=Classification & {question_id:number;question_core:string;standard_solution:string;source_image_url:string;result:string;deleted:boolean}
+export type ReviewItem=Classification & import("@/types/question").QuestionStructure & {question_id:number;question_core:string;standard_solution:string;source_image_url:string;result:string;deleted:boolean}
 export type ReviewSession={id:number;requested_count:number;created_at:number;items:ReviewItem[]}
 export type ReviewSummary={due:number;sessions:{id:number;created_at:number;total:number;done:number}[]}
 export type ReviewHistory={question_id:number;result:string;mastery_status:string;reviewed_at:string;note:string;due_at:number}

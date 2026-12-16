@@ -7,8 +7,8 @@ func BuildSpec() map[string]any {
 		"openapi": "3.0.3",
 		"info": map[string]any{
 			"title":       "题迹 Questrace Backend API",
-			"description": "错题本后端接口文档。当前文档与已初始化的后端骨架保持一致，便于前端联调和后续逐步补全持久化实现。",
-			"version":     "2.0.0",
+			"description": "题迹个人题库、刷题、AI 批改与学习分析接口。",
+			"version":     "2.2.1",
 		},
 		"servers": []map[string]any{
 			{"url": "/"},
@@ -23,6 +23,7 @@ func BuildSpec() map[string]any {
 			{"name": "OCR", "description": "图片转错题 JSON"},
 			{"name": "AI", "description": "AI 分析"},
 			{"name": "Question", "description": "错题管理与相似题查询"},
+			{"name": "Study", "description": "题库、试卷、作答、批改与学习报告"},
 			{"name": "Docs", "description": "接口文档"},
 		},
 		"paths": paths,
@@ -34,6 +35,7 @@ func BuildSpec() map[string]any {
 
 	addLocalPaths(paths)
 	addClassificationReviewPaths(paths)
+	addStudyPaths(paths)
 	applySecurity(paths)
 
 	return spec
@@ -175,6 +177,22 @@ func basePaths() map[string]any {
 				nil,
 				"#/components/schemas/OCRWrongQuestionRequest",
 				successRef("#/components/schemas/OCRWrongQuestionResponse"),
+			),
+		},
+		"/api/v1/study/questions/{questionID}/confirm-solution": map[string]any{
+			"post": operationWithBody(
+				"Question", "confirmSolution", "确认并保存解析",
+				"用户核对后补全缺失的解析并确认参考答案。保留已有参考答案，题目版本过期或已存在解析时拒绝覆盖。",
+				[]map[string]any{pathParam("questionID", "integer", "题目 ID")},
+				"#/components/schemas/StudySolutionConfirmation", successRef("#/components/schemas/StudyQuestion"),
+			),
+		},
+		"/api/v1/ai/solve-question": map[string]any{
+			"post": operationWithBody(
+				"AI", "solveQuestion", "生成候选答案和解析",
+				"根据题干与可选参考答案生成待用户核对的解答，默认使用已配置的分析模型。不会保存题目或确认答案。",
+				nil, "#/components/schemas/SolveQuestionRequest",
+				successRef("#/components/schemas/SolveQuestionResponse"),
 			),
 		},
 		"/api/v1/ai/analyze-wrong-question": map[string]any{
@@ -353,8 +371,41 @@ func baseSchemas() map[string]any {
 			field("token", map[string]any{"type": "string", "example": "eyJhbGciOiJIUzI1NiIs..."}),
 		),
 
+		"FunctionPlot": objectSchemaRequired([]string{"x_ticks", "y_ticks", "segments"},
+			field("y_label", map[string]any{"type": "string"}),
+			field("x_ticks", map[string]any{"type": "array", "items": map[string]any{"type": "number"}}),
+			field("y_ticks", map[string]any{"type": "array", "items": map[string]any{"type": "number"}}),
+			field("segments", map[string]any{"type": "array", "items": map[string]any{"type": "array", "items": map[string]any{"type": "number"}}}),
+			field("guides", map[string]any{"type": "array", "items": map[string]any{"type": "array", "items": map[string]any{"type": "number"}}}),
+			field("open", map[string]any{"type": "array", "items": map[string]any{"type": "array", "items": map[string]any{"type": "number"}}}),
+			field("closed", map[string]any{"type": "array", "items": map[string]any{"type": "array", "items": map[string]any{"type": "number"}}})),
+		"QuestionFigure": objectSchemaRequired([]string{"x", "y", "width", "height"},
+			field("quarter_turns", map[string]any{"type": "integer", "minimum": 0, "maximum": 3, "description": "裁剪后顺时针旋转的 90 度次数，默认 0"}),
+			field("plot", refSchema("#/components/schemas/FunctionPlot")),
+			field("type", map[string]any{"type": "string", "example": "geometry"}),
+			field("option", map[string]any{"type": "string", "description": "所属选项大写字母，题干图留空"}),
+			field("labels", stringArraySchema([]string{"A", "B"})),
+			field("description", map[string]any{"type": "string"}),
+			field("x", map[string]any{"type": "number", "minimum": 0, "maximum": 1}),
+			field("y", map[string]any{"type": "number", "minimum": 0, "maximum": 1}),
+			field("width", map[string]any{"type": "number", "minimum": 0, "maximum": 1}),
+			field("height", map[string]any{"type": "number", "minimum": 0, "maximum": 1}),
+		),
+		"QuestionRegion": objectSchema(
+			field("file_id", map[string]any{"type": "integer"}),
+			field("document_id", map[string]any{"type": "integer"}),
+			field("page", map[string]any{"type": "integer"}),
+			field("x", map[string]any{"type": "number", "minimum": 0, "maximum": 1}),
+			field("y", map[string]any{"type": "number", "minimum": 0, "maximum": 1}),
+			field("width", map[string]any{"type": "number", "minimum": 0, "maximum": 1}),
+			field("height", map[string]any{"type": "number", "minimum": 0, "maximum": 1}),
+			field("figures", map[string]any{"type": "array", "items": refSchema("#/components/schemas/QuestionFigure")}),
+		),
 		"QuestionJSON": objectSchemaRequired(
 			[]string{"question_core"},
+			field("question_type", map[string]any{"type": "string", "enum": []string{"single", "multiple", "fill", "solution"}}),
+			field("options", stringArraySchema([]string{"1", "2"})),
+			field("source_regions", map[string]any{"type": "array", "items": refSchema("#/components/schemas/QuestionRegion")}),
 			field("question_core", map[string]any{"type": "string", "example": "求 lim_{x→0} sinx/x"}),
 			field("standard_solution", map[string]any{"type": "string", "example": "利用基本极限可得结果为 1"}),
 			field("wrong_solution", map[string]any{"type": "string", "example": "误将 sinx/x 当作 0/0 直接代入"}),
@@ -447,6 +498,10 @@ func baseSchemas() map[string]any {
 			field("image_id", map[string]any{"type": "integer", "example": 1}),
 		),
 		"OCRWrongQuestionResponse": objectSchema(
+			field("question_type", map[string]any{"type": "string", "enum": []string{"single", "multiple", "fill", "solution"}}),
+			field("options", stringArraySchema([]string{"1", "2"})),
+			field("source_regions", map[string]any{"type": "array", "items": refSchema("#/components/schemas/QuestionRegion")}),
+			field("figures", map[string]any{"type": "array", "items": refSchema("#/components/schemas/QuestionFigure")}),
 			field("question_core", map[string]any{"type": "string"}),
 			field("standard_solution", map[string]any{"type": "string"}),
 			field("wrong_solution", map[string]any{"type": "string"}),
@@ -456,6 +511,40 @@ func baseSchemas() map[string]any {
 		"OCRContext": objectSchema(
 			field("ocr_confidence", map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}}),
 			field("uncertain_parts", stringArraySchema([]string{"分母字符不清晰"})),
+		),
+		"StudySolutionConfirmation": objectSchemaRequired(
+			[]string{"revision", "reference_answer", "standard_solution"},
+			field("revision", map[string]any{"type": "integer"}),
+			field("reference_answer", map[string]any{"type": "string"}),
+			field("standard_solution", map[string]any{"type": "string"}),
+		),
+		"StudyQuestion": objectSchema(
+			field("id", map[string]any{"type": "integer"}),
+			field("revision", map[string]any{"type": "integer"}),
+			field("question_type", map[string]any{"type": "string", "enum": []string{"single", "multiple", "fill", "solution"}}),
+			field("options", stringArraySchema([]string{"1", "2"})),
+			field("source_regions", map[string]any{"type": "array", "items": refSchema("#/components/schemas/QuestionRegion")}),
+			field("question_core", map[string]any{"type": "string"}),
+			field("reference_answer", map[string]any{"type": "string"}),
+			field("standard_solution", map[string]any{"type": "string"}),
+			field("answer_source", map[string]any{"type": "string"}),
+			field("answer_confirmed", map[string]any{"type": "boolean"}),
+		),
+		"SolveQuestionRequest": objectSchemaRequired(
+			[]string{"question_core"},
+			field("figures", map[string]any{"type": "array", "items": refSchema("#/components/schemas/QuestionFigure")}),
+			field("question_core", map[string]any{"type": "string"}),
+			field("question_type", map[string]any{"type": "string", "enum": []string{"single", "multiple", "fill", "solution"}}),
+			field("options", stringArraySchema([]string{"1", "2"})),
+			field("reference_answer", map[string]any{"type": "string"}),
+			field("subject", map[string]any{"type": "string"}),
+			field("provider_name", map[string]any{"type": "string"}),
+			field("model_name", map[string]any{"type": "string"}),
+		),
+		"SolveQuestionResponse": objectSchemaRequired(
+			[]string{"reference_answer", "standard_solution"},
+			field("reference_answer", map[string]any{"type": "string"}),
+			field("standard_solution", map[string]any{"type": "string"}),
 		),
 		"AnalyzeWrongQuestionRequest": objectSchemaRequired(
 			[]string{"question_json"},
@@ -475,6 +564,7 @@ func baseSchemas() map[string]any {
 		"AIProviderItem": objectSchema(
 			field("provider_name", map[string]any{"type": "string", "example": "qwen"}),
 			field("provider_type", map[string]any{"type": "string", "example": "qwen"}),
+			field("base_url", map[string]any{"type": "string", "example": "https://dashscope.aliyuncs.com/compatible-mode/v1"}),
 			field("configured_model", map[string]any{"type": "string", "example": "qwen3.8-flash"}),
 		),
 		"AIProviderListResponse": objectSchema(
@@ -536,6 +626,9 @@ func baseSchemas() map[string]any {
 		),
 		"QuestionDetail": objectSchema(
 			field("question_id", map[string]any{"type": "integer", "example": 1}),
+			field("question_type", map[string]any{"type": "string", "enum": []string{"single", "multiple", "fill", "solution"}}),
+			field("options", stringArraySchema([]string{"1", "2"})),
+			field("source_regions", map[string]any{"type": "array", "items": refSchema("#/components/schemas/QuestionRegion")}),
 			field("question_core", map[string]any{"type": "string"}),
 			field("standard_solution", map[string]any{"type": "string"}),
 			field("wrong_solution", map[string]any{"type": "string"}),
@@ -574,22 +667,22 @@ func baseSchemas() map[string]any {
 			field("deleted", map[string]any{"type": "boolean", "example": true}),
 		),
 		"SimilarQuestionRequest": objectSchema(
-			field("vector_type", map[string]any{"type": "string", "enum": []string{"semantic", "mistake"}, "example": "semantic"}),
+			field("vector_type", map[string]any{"type": "string", "enum": []string{"knowledge", "mistake"}, "default": "knowledge", "description": "knowledge recalls by knowledge point, method and problem-type tags without embeddings; mistake recalls only by mistake-summary vector. The legacy semantic value is accepted as an alias of knowledge."}),
 			field("limit", map[string]any{"type": "integer", "example": 10}),
-			field("use_tag_filter", map[string]any{"type": "boolean", "example": true}),
+			field("use_tag_filter", map[string]any{"type": "boolean", "example": false, "description": "For mistake recall, restrict vector candidates to questions sharing an error-reason tag without changing cosine order."}),
 		),
 		"SimilarByJSONRequest": objectSchemaRequired(
 			[]string{"question_json"},
 			field("question_json", refSchema("#/components/schemas/QuestionJSON")),
 			field("tags", refSchema("#/components/schemas/TagGroups")),
-			field("vector_type", map[string]any{"type": "string", "enum": []string{"semantic", "mistake"}}),
+			field("vector_type", map[string]any{"type": "string", "enum": []string{"knowledge", "mistake"}, "default": "knowledge", "description": "The legacy semantic value is accepted as an alias of knowledge."}),
 			field("limit", map[string]any{"type": "integer"}),
-			field("use_tag_filter", map[string]any{"type": "boolean"}),
+			field("use_tag_filter", map[string]any{"type": "boolean", "description": "For mistake recall, restrict vector candidates to questions sharing an error-reason tag without changing cosine order."}),
 		),
 		"SimilarQuestionItem": objectSchema(
 			field("question_id", map[string]any{"type": "integer", "example": 2}),
 			field("score", map[string]any{"type": "number", "format": "double", "example": 0.92}),
-			field("similarity_type", map[string]any{"type": "string", "example": "hybrid"}),
+			field("similarity_type", map[string]any{"type": "string", "enum": []string{"tag", "mistake"}, "example": "mistake"}),
 			field("question_core", map[string]any{"type": "string"}),
 			field("source_image_id", map[string]any{"type": "integer", "nullable": true}),
 			field("source_image_url", map[string]any{"type": "string"}),

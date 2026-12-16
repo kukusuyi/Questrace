@@ -1,4 +1,4 @@
-<template><main class="auth-page"><section class="auth-intro"><h1>题迹 Questrace</h1><p>让每一道错题<br/>都有收获。</p><span class="meta-text">收集 · 整理 · 理解 · 再练习</span></section><section class="auth-card paper-card">
+<template><main class="auth-page"><section class="auth-intro"><h1>题迹 Questrace</h1><p>让每一次练习<br/>都有进步。</p><span class="meta-text">题库 · 刷题 · 批改 · 复习</span></section><section class="auth-card paper-card">
                 <div class="auth-header">
                     <div>
                         <h2>
@@ -80,6 +80,7 @@ import { ElMessage } from "element-plus";
 import { computed, reactive, ref, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import { afterLogin } from "@/router/navigation";
 import { useAuthStore } from "@/stores/auth.store";
 import { getErrorMessage } from "@/utils/error";
 
@@ -103,13 +104,6 @@ const registerForm = reactive({
     password: "",
 });
 
-function resolveNextPath() {
-    const redirect = route.query.redirect;
-    return typeof redirect === "string" && redirect.startsWith("/")
-        ? redirect
-        : "/dashboard";
-}
-
 async function submitLogin() {
     if (!loginForm.username.trim() || !loginForm.password) {
         ElMessage.warning("请输入用户名和密码");
@@ -119,7 +113,7 @@ async function submitLogin() {
     try {
         await authStore.loginWithPassword(loginForm);
         ElMessage.success("登录成功");
-        router.push(resolveNextPath());
+        await router.replace(afterLogin(router, route.query.redirect));
     } catch (error) {
         ElMessage.error(getErrorMessage(error, "登录失败"));
     }
@@ -144,7 +138,7 @@ async function submitRegister() {
     try {
         await authStore.registerAccount(registerForm);
         ElMessage.success("注册成功，已自动登录");
-        router.push(resolveNextPath());
+        await router.replace(afterLogin(router, route.query.redirect));
     } catch (error) {
         ElMessage.error(getErrorMessage(error, "注册失败"));
     }

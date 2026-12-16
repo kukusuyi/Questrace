@@ -1,3 +1,4 @@
+import 'package:questrace_flutter/shared/widgets/app_dropdown.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,7 +61,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('大学'), findsOneWidget);
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.byType(AppDropdown<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('高中').last);
     await tester.pumpAndSettle();
@@ -110,7 +111,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.tap(find.byType(AppDropdown<String>));
     await tester.pumpAndSettle();
     expect(find.text('高中数学'), findsWidgets);
     expect(find.text('408'), findsNothing);

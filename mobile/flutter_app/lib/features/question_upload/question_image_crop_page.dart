@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -10,21 +11,34 @@ class QuestionImageCropPage extends StatefulWidget {
   const QuestionImageCropPage({
     super.key,
     required this.image,
+    this.regionOnly = false,
+    this.initial,
   });
 
   final XFile image;
+  final bool regionOnly;
+  final Rect? initial;
 
   @override
   State<QuestionImageCropPage> createState() => _QuestionImageCropPageState();
 }
 
 class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
-  static const double _minCropEdge = 72;
+  double get _minCropEdge {
+    final crop = _dragStartRect ?? _cropRect;
+    if (crop == null) return 1;
+    return crop.shortestSide.clamp(0.0, widget.regionOnly ? 14.0 : 72.0);
+  }
+
   static const double _handleTouchRadius = 24;
 
-  Size? _imageSize;
+  ui.Image? _image;
+  int _turns = 0;
+  Rect get _initialCrop =>
+      widget.initial ?? const Rect.fromLTRB(.08, .12, .92, .88);
+  late Rect _selection = _initialCrop;
   Rect? _cropRect;
-  Rect? _viewportImageRect;
+  bool _failed = false;
   _CropDragMode? _dragMode;
   Offset? _dragAnchor;
   Rect? _dragStartRect;
@@ -33,18 +47,18 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
   @override
   void initState() {
     super.initState();
-    _loadImageSize();
+    _loadImage();
   }
 
   @override
   Widget build(BuildContext context) {
-    final imageSize = _imageSize;
+    final image = _image;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('框选题目区域'),
-      ),
-      body: imageSize == null
+      appBar: AppBar(title: Text(widget.regionOnly ? '框选配图' : '框选题目区域')),
+      body: _failed
+          ? const Center(child: Text('图片读取失败，请重新选择'))
+          : image == null
           ? const Center(child: CircularProgressIndicator())
           : SafeArea(
               child: Padding(
@@ -61,11 +75,26 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
                                 constraints.maxWidth,
                                 constraints.maxHeight,
                               ),
-                              imageSize: imageSize,
+                              imageSize: _turns.isOdd
+                                  ? Size(
+                                      image.height.toDouble(),
+                                      image.width.toDouble(),
+                                    )
+                                  : Size(
+                                      image.width.toDouble(),
+                                      image.height.toDouble(),
+                                    ),
                             );
-                            _viewportImageRect = imageRect;
-                            _initializeCropRectIfNeeded(imageRect);
-                            final cropRect = _cropRect ?? imageRect.deflate(24);
+                            final cropRect = Rect.fromLTRB(
+                              imageRect.left +
+                                  _selection.left * imageRect.width,
+                              imageRect.top + _selection.top * imageRect.height,
+                              imageRect.left +
+                                  _selection.right * imageRect.width,
+                              imageRect.top +
+                                  _selection.bottom * imageRect.height,
+                            ).intersect(imageRect);
+                            _cropRect = cropRect;
 
                             return GestureDetector(
                               behavior: HitTestBehavior.opaque,
@@ -83,9 +112,12 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
                                   Container(color: const Color(0xFF11161A)),
                                   Positioned.fromRect(
                                     rect: imageRect,
-                                    child: Image.file(
-                                      File(widget.image.path),
-                                      fit: BoxFit.contain,
+                                    child: RotatedBox(
+                                      quarterTurns: _turns,
+                                      child: RawImage(
+                                        image: image,
+                                        fit: BoxFit.contain,
+                                      ),
                                     ),
                                   ),
                                   CustomPaint(
@@ -102,14 +134,22 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    Text(
-                      '拖动方框或四角手柄，圈定需要 OCR 的题目区域。',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant,
+                    if (!widget.regionOnly)
+                      Row(
+                        children: [
+                          const Expanded(child: Text('先将题目转正，再拖动四角框选。')),
+                          IconButton(
+                            tooltip: '向左旋转 90°',
+                            icon: const Icon(Icons.rotate_left),
+                            onPressed: _saving ? null : () => _rotate(-1),
                           ),
-                      textAlign: TextAlign.center,
-                    ),
+                          IconButton(
+                            tooltip: '向右旋转 90°',
+                            icon: const Icon(Icons.rotate_right),
+                            onPressed: _saving ? null : () => _rotate(1),
+                          ),
+                        ],
+                      ),
                     const SizedBox(height: 16),
                     Row(
                       children: [
@@ -129,7 +169,8 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
                                     width: 18,
                                     height: 18,
                                     child: CircularProgressIndicator(
-                                        strokeWidth: 2),
+                                      strokeWidth: 2,
+                                    ),
                                   )
                                 : const Icon(Icons.check_circle_outline),
                             label: Text(_saving ? '裁剪中...' : '使用当前区域'),
@@ -144,48 +185,43 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
     );
   }
 
-  Future<void> _loadImageSize() async {
-    final bytes = await File(widget.image.path).readAsBytes();
-    final codec = await ui.instantiateImageCodec(bytes);
-    final frame = await codec.getNextFrame();
-
-    if (!mounted) {
-      return;
-    }
-
-    setState(() {
-      _imageSize = Size(
-        frame.image.width.toDouble(),
-        frame.image.height.toDouble(),
+  Future<void> _loadImage() async {
+    try {
+      final codec = await ui.instantiateImageCodec(
+        await widget.image.readAsBytes(),
       );
-    });
+      try {
+        final frame = await codec.getNextFrame();
+        if (!mounted) {
+          frame.image.dispose();
+          return;
+        }
+        setState(() => _image = frame.image);
+      } finally {
+        codec.dispose();
+      }
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
   }
 
-  void _initializeCropRectIfNeeded(Rect imageRect) {
-    if (_cropRect != null) {
-      return;
-    }
+  @override
+  void dispose() {
+    _image?.dispose();
+    super.dispose();
+  }
 
-    final horizontalInset = imageRect.width * 0.08;
-    final verticalInset = imageRect.height * 0.12;
-    _cropRect = Rect.fromLTRB(
-      imageRect.left + horizontalInset,
-      imageRect.top + verticalInset,
-      imageRect.right - horizontalInset,
-      imageRect.bottom - verticalInset,
-    );
+  void _rotate(int delta) {
+    _clearDragState();
+    setState(() {
+      _turns = (_turns + delta) % 4;
+      _selection = rotateCropSelection(_selection, clockwise: delta > 0);
+    });
   }
 
   void _resetCropRect() {
-    final imageRect = _viewportImageRect;
-    if (imageRect == null) {
-      return;
-    }
-
-    setState(() {
-      _cropRect = null;
-      _initializeCropRectIfNeeded(imageRect);
-    });
+    _clearDragState();
+    setState(() => _selection = _initialCrop);
   }
 
   void _handlePanStart(Offset position) {
@@ -215,18 +251,35 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
     final delta = position - dragAnchor;
     final nextRect = switch (dragMode) {
       _CropDragMode.move => _moveRect(dragStartRect, delta, imageRect),
-      _CropDragMode.topLeft =>
-        _resizeFromTopLeft(dragStartRect, delta, imageRect),
-      _CropDragMode.topRight =>
-        _resizeFromTopRight(dragStartRect, delta, imageRect),
-      _CropDragMode.bottomLeft =>
-        _resizeFromBottomLeft(dragStartRect, delta, imageRect),
-      _CropDragMode.bottomRight =>
-        _resizeFromBottomRight(dragStartRect, delta, imageRect),
+      _CropDragMode.topLeft => _resizeFromTopLeft(
+        dragStartRect,
+        delta,
+        imageRect,
+      ),
+      _CropDragMode.topRight => _resizeFromTopRight(
+        dragStartRect,
+        delta,
+        imageRect,
+      ),
+      _CropDragMode.bottomLeft => _resizeFromBottomLeft(
+        dragStartRect,
+        delta,
+        imageRect,
+      ),
+      _CropDragMode.bottomRight => _resizeFromBottomRight(
+        dragStartRect,
+        delta,
+        imageRect,
+      ),
     };
 
     setState(() {
-      _cropRect = nextRect;
+      _selection = Rect.fromLTRB(
+        (nextRect.left - imageRect.left) / imageRect.width,
+        (nextRect.top - imageRect.top) / imageRect.height,
+        (nextRect.right - imageRect.left) / imageRect.width,
+        (nextRect.bottom - imageRect.top) / imageRect.height,
+      ).intersect(const Rect.fromLTWH(0, 0, 1, 1));
     });
   }
 
@@ -321,16 +374,10 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
     final containerAspectRatio = containerSize.width / containerSize.height;
 
     if (imageAspectRatio > containerAspectRatio) {
-      return Size(
-        containerSize.width,
-        containerSize.width / imageAspectRatio,
-      );
+      return Size(containerSize.width, containerSize.width / imageAspectRatio);
     }
 
-    return Size(
-      containerSize.height * imageAspectRatio,
-      containerSize.height,
-    );
+    return Size(containerSize.height * imageAspectRatio, containerSize.height);
   }
 
   Rect _computeImageRect({
@@ -347,66 +394,23 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
   }
 
   Future<void> _confirmCrop() async {
-    final cropRect = _cropRect;
-    final imageRect = _viewportImageRect;
-    if (cropRect == null || imageRect == null) {
+    final image = _image;
+    if (image == null || _saving) return;
+    if (widget.regionOnly) {
+      Navigator.pop(context, _selection);
       return;
     }
 
-    setState(() {
-      _saving = true;
-    });
-
+    setState(() => _saving = true);
     try {
-      final bytes = await File(widget.image.path).readAsBytes();
-      final codec = await ui.instantiateImageCodec(bytes);
-      final frame = await codec.getNextFrame();
-      final originalImage = frame.image;
-
-      final normalizedRect = Rect.fromLTRB(
-        ((cropRect.left - imageRect.left) / imageRect.width)
-            .clamp(0.0, 1.0)
-            .toDouble(),
-        ((cropRect.top - imageRect.top) / imageRect.height)
-            .clamp(0.0, 1.0)
-            .toDouble(),
-        ((cropRect.right - imageRect.left) / imageRect.width)
-            .clamp(0.0, 1.0)
-            .toDouble(),
-        ((cropRect.bottom - imageRect.top) / imageRect.height)
-            .clamp(0.0, 1.0)
-            .toDouble(),
-      );
-
-      final srcRect = Rect.fromLTRB(
-        normalizedRect.left * originalImage.width,
-        normalizedRect.top * originalImage.height,
-        normalizedRect.right * originalImage.width,
-        normalizedRect.bottom * originalImage.height,
-      );
-
-      final cropWidth = srcRect.width.round().clamp(1, originalImage.width);
-      final cropHeight = srcRect.height.round().clamp(1, originalImage.height);
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-
-      canvas.drawImageRect(
-        originalImage,
-        srcRect,
-        Rect.fromLTWH(0, 0, cropWidth.toDouble(), cropHeight.toDouble()),
-        Paint(),
-      );
-
-      final picture = recorder.endRecording();
-      final croppedImage = await picture.toImage(cropWidth, cropHeight);
-      final byteData = await croppedImage.toByteData(
-        format: ui.ImageByteFormat.png,
-      );
-
-      if (byteData == null) {
-        throw StateError('裁剪后的图片生成失败');
+      final cropped = await cropQuestionImage(image, _selection, _turns);
+      final ByteData? byteData;
+      try {
+        byteData = await cropped.toByteData(format: ui.ImageByteFormat.png);
+      } finally {
+        cropped.dispose();
       }
-
+      if (byteData == null) throw StateError('裁剪后的图片生成失败');
       final croppedPath = await _writeCroppedFile(byteData);
 
       if (!mounted) {
@@ -418,9 +422,9 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('裁剪失败，请重试')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('裁剪失败，请重试')));
     } finally {
       if (mounted) {
         setState(() {
@@ -436,27 +440,15 @@ class _QuestionImageCropPageState extends State<QuestionImageCropPage> {
       '${directory.path}/question_crop_${DateTime.now().millisecondsSinceEpoch}.png',
     );
 
-    await file.writeAsBytes(
-      Uint8List.view(byteData.buffer),
-      flush: true,
-    );
+    await file.writeAsBytes(Uint8List.view(byteData.buffer), flush: true);
     return file.path;
   }
 }
 
-enum _CropDragMode {
-  move,
-  topLeft,
-  topRight,
-  bottomLeft,
-  bottomRight,
-}
+enum _CropDragMode { move, topLeft, topRight, bottomLeft, bottomRight }
 
 class _CropOverlayPainter extends CustomPainter {
-  const _CropOverlayPainter({
-    required this.imageRect,
-    required this.cropRect,
-  });
+  const _CropOverlayPainter({required this.imageRect, required this.cropRect});
 
   final Rect imageRect;
   final Rect cropRect;
@@ -515,5 +507,34 @@ class _CropOverlayPainter extends CustomPainter {
   bool shouldRepaint(covariant _CropOverlayPainter oldDelegate) {
     return oldDelegate.imageRect != imageRect ||
         oldDelegate.cropRect != cropRect;
+  }
+}
+
+// Keep the selection in normalized coordinates of the upright preview.
+Rect rotateCropSelection(Rect r, {required bool clockwise}) => clockwise
+    ? Rect.fromLTRB(1 - r.bottom, r.left, 1 - r.top, r.right)
+    : Rect.fromLTRB(r.top, 1 - r.right, r.bottom, 1 - r.left);
+
+Future<ui.Image> cropQuestionImage(
+  ui.Image image,
+  Rect selection,
+  int turns,
+) async {
+  final width = turns.isOdd ? image.height : image.width;
+  final height = turns.isOdd ? image.width : image.height;
+  final left = (selection.left * width).round().clamp(0, width - 1);
+  final top = (selection.top * height).round().clamp(0, height - 1);
+  final right = (selection.right * width).round().clamp(left + 1, width);
+  final bottom = (selection.bottom * height).round().clamp(top + 1, height);
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder)
+    ..translate(width / 2 - left, height / 2 - top)
+    ..rotate(turns * math.pi / 2)
+    ..drawImage(image, Offset(-image.width / 2, -image.height / 2), Paint());
+  final picture = recorder.endRecording();
+  try {
+    return await picture.toImage(right - left, bottom - top);
+  } finally {
+    picture.dispose();
   }
 }

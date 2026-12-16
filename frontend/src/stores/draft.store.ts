@@ -5,7 +5,8 @@ import type { DraftFlowMode, DraftStatus, MasteryStatus, SourceType } from '@/ty
 import type { AnalyzeWrongQuestionResponse } from '@/types/ai'
 import type { OCRContext, QuestionDraft, QuestionJSON, TagGroups } from '@/types/question'
 
-const STORAGE_KEY = 'questrace:draft'
+import { scopeKey } from '@/relay'
+import { getAuthToken, getStoredAuthUser } from '@/utils/auth'
 
 function createEmptyTags(): TagGroups {
   return {
@@ -50,11 +51,17 @@ export function createEmptyDraft(flowMode: DraftFlowMode = 'manual'): QuestionDr
 }
 
 export const useDraftStore = defineStore('draft', () => {
+  // Bind writes to the account that loaded this draft, even if another tab changes localStorage.
+  let storageKey: string | null = null
   const currentDraft = ref<QuestionDraft | null>(null)
 
   function loadDraft() {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY)
+    const userID = getStoredAuthUser()?.user_id
+    storageKey = userID && getAuthToken() ? `${scopeKey('questrace:draft')}:${userID}` : null
+    // The old unscoped draft has no verifiable owner. Never assign it to the next login.
+    const raw = storageKey && window.sessionStorage.getItem(storageKey)
     if (!raw) {
+      currentDraft.value=null
       return
     }
 
@@ -76,7 +83,7 @@ export const useDraftStore = defineStore('draft', () => {
         },
       }
     } catch {
-      window.sessionStorage.removeItem(STORAGE_KEY)
+      resetDraft()
     }
   }
 
@@ -89,7 +96,7 @@ export const useDraftStore = defineStore('draft', () => {
   }
 
   function initializeDraft(flowMode: DraftFlowMode) {
-    window.sessionStorage.removeItem(STORAGE_KEY+':before-analysis')
+    if (storageKey) window.sessionStorage.removeItem(storageKey + ':before-analysis')
     currentDraft.value = createEmptyDraft(flowMode)
   }
 
@@ -124,12 +131,23 @@ export const useDraftStore = defineStore('draft', () => {
   }
 
   function discardAnalysis() {
-    const raw=window.sessionStorage.getItem(STORAGE_KEY+':before-analysis')
-    if(raw){try{currentDraft.value={...JSON.parse(raw),status:'draft'}}catch{};window.sessionStorage.removeItem(STORAGE_KEY+':before-analysis')}
+    if (!storageKey) return
+    const key = storageKey + ':before-analysis'
+    const raw = window.sessionStorage.getItem(key)
+    if (!raw) return
+    try {
+      currentDraft.value = { ...JSON.parse(raw), status: 'draft' }
+    } catch {
+      // Preserve the current draft if its snapshot is damaged.
+    }
+    window.sessionStorage.removeItem(key)
   }
   function applyAnalysis(result: AnalyzeWrongQuestionResponse) {
     const draft = ensureDraft()
-    if(!window.sessionStorage.getItem(STORAGE_KEY+':before-analysis'))window.sessionStorage.setItem(STORAGE_KEY+':before-analysis',JSON.stringify(draft))
+    if (storageKey) {
+      const key = storageKey + ':before-analysis'
+      if (!window.sessionStorage.getItem(key)) window.sessionStorage.setItem(key, JSON.stringify(draft))
+    }
     currentDraft.value = {
       ...draft,
       subject_id:result.subject_id||'',subject:result.subject||'待分类',course_id:result.course_id||'',classification_status:result.classification_status||'pending',analysis_stale:false,analysis_confirmed:true,warnings:result.warnings,suggested_subject:result.suggested_subject,
@@ -146,8 +164,9 @@ export const useDraftStore = defineStore('draft', () => {
 
   function resetDraft() {
     currentDraft.value = null
-    window.sessionStorage.removeItem(STORAGE_KEY+':before-analysis')
-    window.sessionStorage.removeItem(STORAGE_KEY)
+    if (!storageKey) return
+    window.sessionStorage.removeItem(storageKey + ':before-analysis')
+    window.sessionStorage.removeItem(storageKey)
   }
 
   function updateChapterSelection(chapter: string, locked: boolean) {
@@ -162,20 +181,16 @@ export const useDraftStore = defineStore('draft', () => {
   watch(
     currentDraft,
     (value) => {
-      if (!value) {
-        window.sessionStorage.removeItem(STORAGE_KEY)
-        return
-      }
-
-      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value))
+      if (storageKey && value) window.sessionStorage.setItem(storageKey, JSON.stringify(value))
     },
-    { deep: true },
+    { deep: true, flush: 'sync' },
   )
 
   loadDraft()
 
   return {
     currentDraft,
+    loadDraft,
     initializeDraft,
     ensureDraft,
     updateQuestionJSON,

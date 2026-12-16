@@ -1,3 +1,4 @@
+import {useDraftStore} from './draft.store'
 import {useUserStore} from './user.store'
 import {useSubjectsStore} from './subjects.store'
 import { defineStore } from 'pinia'
@@ -29,6 +30,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
     setAuthToken(result.token)
     setStoredAuthUser(authUser.value)
+    useDraftStore().loadDraft()
   }
 
   async function loginWithPassword(payload: LoginPayload) {
@@ -58,6 +60,7 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = ''
     authUser.value = null
     clearAuthState()
+    useDraftStore().loadDraft()
   }
 
   return {

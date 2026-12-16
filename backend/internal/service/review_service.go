@@ -2,6 +2,7 @@ package service
 
 import (
 	"database/sql"
+	"encoding/json"
 	"github.com/kukusuyi/Questrace/backend/internal/domain/model"
 	"github.com/kukusuyi/Questrace/backend/internal/repository"
 	"strings"
@@ -38,6 +39,7 @@ type ReviewSession struct {
 	Items          []ReviewItem `json:"items"`
 }
 type ReviewItem struct {
+	model.QuestionStructure
 	SubjectID            string `json:"subject_id"`
 	Subject              string `json:"subject"`
 	CourseID             string `json:"course_id"`
@@ -155,7 +157,7 @@ func (s ReviewService) Create(uid int64, in ReviewCreate) (ReviewSession, error)
 	if len(ids) == 0 {
 		return ReviewSession{}, apperrors.New(400, 40000, "没有符合条件的题目")
 	}
-	res, err := tx.Exec(`INSERT INTO review_session(user_id,requested_count,created_at) VALUES(?,?,?)`, uid, in.Count, s.now())
+	res, err := tx.Exec(`INSERT INTO review_session(id,user_id,requested_count,created_at) VALUES((SELECT (coalesce((SELECT max(id) FROM review_session),0)/4096+1)*4096+slot FROM sync_node WHERE slot>=0),?,?,?)`, uid, in.Count, s.now())
 	if err != nil {
 		return ReviewSession{}, err
 	}
@@ -182,14 +184,21 @@ func (s ReviewService) Get(uid, id int64) (ReviewSession, error) {
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.DB.Query(`SELECT q.id,q.question_core,coalesce(q.standard_solution,''),coalesce(q.source_image_url,''),i.result,q.is_deleted,q.subject_id,q.subject,q.course_id,coalesce(q.chapter,''),q.classification_status,q.analysis_stale FROM review_session_item i JOIN wrong_question q ON q.id=i.question_id WHERE i.session_id=? AND q.user_id=? ORDER BY i.position`, id, uid)
+	rows, err := s.DB.Query(`SELECT q.id,q.question_core,coalesce(q.standard_solution,''),coalesce(q.source_image_url,''),i.result,q.is_deleted,q.subject_id,q.subject,q.course_id,coalesce(q.chapter,''),q.classification_status,q.analysis_stale,m.question_type,m.options_json,m.source_regions FROM review_session_item i JOIN wrong_question q ON q.id=i.question_id JOIN question_learning m ON m.question_id=q.id WHERE i.session_id=? AND q.user_id=? ORDER BY i.position`, id, uid)
 	if err != nil {
 		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var item ReviewItem
-		if err = rows.Scan(&item.QuestionID, &item.QuestionCore, &item.StandardSolution, &item.SourceImageURL, &item.Result, &item.Deleted, &item.SubjectID, &item.Subject, &item.CourseID, &item.Chapter, &item.ClassificationStatus, &item.AnalysisStale); err != nil {
+		var options, regions string
+		if err = rows.Scan(&item.QuestionID, &item.QuestionCore, &item.StandardSolution, &item.SourceImageURL, &item.Result, &item.Deleted, &item.SubjectID, &item.Subject, &item.CourseID, &item.Chapter, &item.ClassificationStatus, &item.AnalysisStale, &item.Type, &options, &regions); err != nil {
+			return out, err
+		}
+		if err = json.Unmarshal([]byte(options), &item.Options); err != nil {
+			return out, err
+		}
+		if err = json.Unmarshal([]byte(regions), &item.Regions); err != nil {
 			return out, err
 		}
 		out.Items = append(out.Items, item)
@@ -271,7 +280,7 @@ func (s ReviewService) Submit(uid, id int64, in ReviewSubmit) (ReviewOutcome, er
 	}
 	now := s.now()
 	out.Mastery, streak, out.DueAt = Advance(in.Result, mastery, streak, due, last, now)
-	_, err = tx.Exec(`INSERT INTO review_record(user_id,question_id,review_result,mastery_before,mastery_after,note,reviewed_at,session_id,submission_id,next_due_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, uid, in.QuestionID, in.Result, mastery, out.Mastery, in.Note, time.Unix(now, 0), id, in.SubmissionID, out.DueAt)
+	_, err = tx.Exec(`INSERT INTO review_record(id,user_id,question_id,review_result,mastery_before,mastery_after,note,reviewed_at,session_id,submission_id,next_due_at) VALUES((SELECT (coalesce((SELECT max(id) FROM review_record),0)/4096+1)*4096+slot FROM sync_node WHERE slot>=0),?,?,?,?,?,?,?,?,?,?)`, uid, in.QuestionID, in.Result, mastery, out.Mastery, in.Note, time.Unix(now, 0), id, in.SubmissionID, out.DueAt)
 	if err != nil {
 		return out, err
 	}

@@ -59,7 +59,7 @@ func schemas() map[string]any {
 	props["subject"] = map[string]any{"type": "string"}
 	props["suggested_subject"] = map[string]any{"type": "string"}
 	props["warnings"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
-	out["SimilarQuestionResponse"].(map[string]any)["properties"].(map[string]any)["status"] = map[string]any{"type": "string", "enum": []string{"ready", "no_matches", "indexing"}}
+	out["SimilarQuestionResponse"].(map[string]any)["properties"].(map[string]any)["status"] = map[string]any{"type": "string", "enum": []string{"ready", "no_matches", "missing_solution", "indexing"}}
 	out["SubjectCourse"] = objectSchema(field("id", map[string]any{"type": "string"}), field("name", map[string]any{"type": "string"}), field("chapters", map[string]any{"type": "array", "items": map[string]any{"type": "string"}}))
 	out["Subject"] = objectSchema(field("id", map[string]any{"type": "string"}), field("name", map[string]any{"type": "string"}), field("specialized", map[string]any{"type": "boolean"}), field("courses", map[string]any{"type": "array", "items": refSchema("#/components/schemas/SubjectCourse")}), field("chapters", map[string]any{"type": "array", "items": map[string]any{"type": "string"}}))
 	out["SubjectList"] = objectSchema(field("list", map[string]any{"type": "array", "items": refSchema("#/components/schemas/Subject")}))

@@ -1,10 +1,13 @@
 import type { OCRContext, QuestionJSON, TagGroups } from './question'
 
-export interface AnalyzeWrongQuestionPayload {
+export interface AnalysisSelection {
+  provider_name: string
+  model_name: string
+}
+
+export interface AnalyzeWrongQuestionPayload extends AnalysisSelection {
  subject_id?:string
  course_id?:string
-  provider_name?: string
-  model_name?: string
   chapter?: string
   question_json: QuestionJSON
   ocr_context?: OCRContext
@@ -26,6 +29,7 @@ export interface AnalyzeWrongQuestionResponse {
 export interface AIProviderItem {
   provider_name: string
   provider_type: string
+  base_url?: string
   configured_model: string
 }
 

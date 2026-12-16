@@ -3,4 +3,4 @@
 四类标签分别表示知识点、题型、方法、错因，使用该学科的实际术语。方法最多3个，不臆造错因。没有错误过程则错因标签与错因摘要必须为空。
 保留代码、单位、化学式、实验条件、地图信息和图表文字。不得凭空还原未提供的图形信息，不输出完整解题过程。
 题意摘要以1至2句概括考查内容与关键约束。错因摘要只描述错误过程确实支持的问题。
-只输出严格JSON：{"chapter":"","tags":{"knowledge_points":[],"problem_type":[],"method":[],"mistake_reason":[]},"semantic_summary":"","mistake_summary":""}。
+只输出严格JSON：{"chapter":"","tags":{"knowledge_points":[],"problem_type":[],"method":[],"mistake_reason":[]},"semantic_summary":"","mistake_summary":""}。JSON 字符串内的换行使用标准转义 \n，不要输出字面量 \\n；LaTeX 反斜线按 JSON 规则正确转义。

@@ -48,11 +48,19 @@ func BuildHTTPHandler(cfg config.Config, appLogger *slog.Logger, db *sql.DB) (ht
 	if err != nil {
 		return nil, err
 	}
+	// Analysis and OCR can use different providers, credentials and model IDs.
+	var analysisDefault config.AIModelConfig
+	for _, entry := range cfg.Models {
+		if p, ok := llmRegistry.Provider(entry.Name); ok && p.Config().Model != "" {
+			analysisDefault = p.Config()
+			break
+		}
+	}
 	aiService, err := service.NewAIService(
 		llmRegistry,
 		aiAnalysisRecordRepo,
-		cfg.ImageOcr.Name,
-		cfg.ImageOcr.Model,
+		analysisDefault.Name,
+		analysisDefault.Model,
 	)
 	if err != nil {
 		return nil, err
@@ -73,6 +81,7 @@ func BuildHTTPHandler(cfg config.Config, appLogger *slog.Logger, db *sql.DB) (ht
 		AI:        v1.NewAIHandler(aiService),
 		Question:  v1.NewQuestionHandler(questionService),
 		Mobile:    v1.NewMobileHandler(mobileService),
+		Study:     v1.StudyHandler{Service: service.StudyService{DB: db, Config: func() config.Config { return cfg }}},
 	}
 
 	return httpx.NewRouter(appLogger, authService, handlers), nil

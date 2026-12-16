@@ -163,3 +163,9 @@ func (s *AuthService) generateJWT(userID int64) (string, error) {
 
 	return tokenString, nil
 }
+
+// NewRelaySession is only called after the device has verified the upstream login.
+func (s *AuthService) NewRelaySession(uid int64) (string, error) {
+	now := time.Now()
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"user_id": uid, "jti": config.RandomSecret(), "iat": now.Unix(), "exp": now.Add(time.Duration(s.jwtCfg.ExpirationHours) * time.Hour).Unix()}).SignedString([]byte(s.jwtCfg.Secret))
+}

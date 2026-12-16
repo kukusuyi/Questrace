@@ -2,89 +2,73 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../features/question_create/question_draft_controller.dart';
-import '../shared/models/question_models.dart';
-import 'tab_navigation_intent.dart';
 import 'appearance.dart';
-import '../shared/widgets/new_question_sheet.dart';
 
 class AppShell extends ConsumerWidget {
   const AppShell({
     super.key,
     required this.currentLocation,
-    required this.tabNavigationIntent,
+    required this.navigationShell,
     required this.child,
   });
 
   final String currentLocation;
-  final TabNavigationIntent? tabNavigationIntent;
+  final StatefulNavigationShell navigationShell;
   final Widget child;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final draft = ref.watch(questionDraftControllerProvider);
-    final topLevel = ['/dashboard', '/questions', '/tags', '/settings']
-        .contains(currentLocation);
+    final topLevel = [
+      '/dashboard',
+      '/bank',
+      '/practice',
+      '/reports',
+      '/settings',
+    ].contains(currentLocation);
     final body = LayoutBuilder(
-        builder: (context, constraints) => Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1100),
-                child: child)));
+      builder: (context, constraints) => Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1100),
+          child: child,
+        ),
+      ),
+    );
     if (!topLevel) return body;
     final mediaQuery = MediaQuery.of(context);
     final useLiquidGlassTabBar =
         ref.watch(appearanceProvider).material == 'glass' &&
-            !mediaQuery.disableAnimations &&
-            !mediaQuery.highContrast &&
-            !mediaQuery.accessibleNavigation;
-    final bodyBottomInset =
-        useLiquidGlassTabBar ? _liquidTabBarReservedHeight(mediaQuery) : 0.0;
+        !mediaQuery.disableAnimations &&
+        !mediaQuery.highContrast &&
+        !mediaQuery.accessibleNavigation;
+    final bodyBottomInset = useLiquidGlassTabBar
+        ? _liquidTabBarReservedHeight(mediaQuery)
+        : 0.0;
     final selectedIndex = _selectedIndex();
     const destinations = _destinations;
     final allowTabBarHorizontalSwipe = useLiquidGlassTabBar;
-    final allowBodyHorizontalSwipe =
-        useLiquidGlassTabBar && _supportsBodyHorizontalTabSwipe();
 
     return Scaffold(
       extendBody: useLiquidGlassTabBar,
-      floatingActionButton:
-          ['/dashboard', '/questions'].contains(currentLocation)
-              ? FloatingActionButton.extended(
-                  onPressed: () => showNewQuestionSheet(context, ref),
-                  icon: const Icon(Icons.add),
-                  label: const Text('新增错题'))
-              : null,
-      body: _ShellBodyTransition(
-        currentLocation: currentLocation,
-        tabNavigationIntent: tabNavigationIntent,
-        allowHorizontalTabSwipe: allowBodyHorizontalSwipe,
+      body: _ShellBodyInset(
         bottomInset: bodyBottomInset,
-        onHorizontalTabSwipe: (delta) => _goToAdjacentDestination(
-          context,
-          draft,
-          selectedIndex,
-          delta,
+        child: _TabSwipeDetector(
+          enabled: useLiquidGlassTabBar,
+          onSwipe: (delta) => _goToAdjacentDestination(selectedIndex, delta),
+          child: body,
         ),
-        child: body,
       ),
       bottomNavigationBar: useLiquidGlassTabBar
           ? _IosLiquidGlassTabBar(
               selectedIndex: selectedIndex,
               destinations: destinations,
               enableHorizontalSwipe: allowTabBarHorizontalSwipe,
-              onDestinationSelected: (index) =>
-                  _goToDestination(context, draft, index),
-              onHorizontalSwipe: (delta) => _goToAdjacentDestination(
-                context,
-                draft,
-                selectedIndex,
-                delta,
-              ),
+              onDestinationSelected: (index) => _goToDestination(index),
+              onHorizontalSwipe: (delta) =>
+                  _goToAdjacentDestination(selectedIndex, delta),
             )
           : NavigationBar(
               selectedIndex: selectedIndex,
@@ -96,218 +80,34 @@ class AppShell extends ConsumerWidget {
                     label: destination.label,
                   ),
               ],
-              onDestinationSelected: (index) =>
-                  _goToDestination(context, draft, index),
+              onDestinationSelected: (index) => _goToDestination(index),
             ),
     );
   }
 
-  void _goToDestination(
-    BuildContext context,
-    QuestionDraft? draft,
-    int index,
-  ) {
-    final route = switch (index) {
-      0 => '/dashboard',
-      1 => '/questions',
-      2 => '/tags',
-      _ => '/settings',
-    };
-    context.go(
-      route,
-      extra: TabNavigationIntent(
-        fromIndex: _selectedIndex(),
-        toIndex: index,
-      ),
-    );
+  void _goToDestination(int index) {
+    if (index == navigationShell.currentIndex) return;
+    navigationShell.goBranch(index);
   }
 
-  void _goToAdjacentDestination(
-    BuildContext context,
-    QuestionDraft? draft,
-    int currentIndex,
-    int delta,
-  ) {
+  void _goToAdjacentDestination(int currentIndex, int delta) {
     final nextIndex = (currentIndex + delta).clamp(0, _destinations.length - 1);
     if (nextIndex == currentIndex) {
       return;
     }
 
-    _goToDestination(context, draft, nextIndex);
+    _goToDestination(nextIndex);
   }
 
-  int _selectedIndex() {
-    if (currentLocation.startsWith('/settings')) {
-      return 3;
-    }
-    if (currentLocation.startsWith('/tags')) {
-      return 2;
-    }
-    if (currentLocation.startsWith('/questions')) {
-      return 1;
-    }
-    return 0;
-  }
-
-  bool _supportsBodyHorizontalTabSwipe() {
-    return currentLocation == '/dashboard' ||
-        currentLocation == '/questions' ||
-        currentLocation == '/tags' ||
-        currentLocation == '/settings';
-  }
+  int _selectedIndex() => navigationShell.currentIndex;
 
   double _liquidTabBarReservedHeight(MediaQueryData mediaQuery) {
     return 104 + math.max(8, mediaQuery.padding.bottom * 0.28);
   }
 }
 
-class _ShellBodyTransition extends StatefulWidget {
-  const _ShellBodyTransition({
-    required this.currentLocation,
-    required this.tabNavigationIntent,
-    required this.allowHorizontalTabSwipe,
-    required this.bottomInset,
-    required this.onHorizontalTabSwipe,
-    required this.child,
-  });
-
-  final String currentLocation;
-  final TabNavigationIntent? tabNavigationIntent;
-  final bool allowHorizontalTabSwipe;
-  final double bottomInset;
-  final ValueChanged<int> onHorizontalTabSwipe;
-  final Widget child;
-
-  @override
-  State<_ShellBodyTransition> createState() => _ShellBodyTransitionState();
-}
-
-class _ShellBodyTransitionState extends State<_ShellBodyTransition>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  Widget? _outgoingChild;
-  Widget? _incomingChild;
-  int _direction = 1;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 280),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() {
-            _outgoingChild = null;
-            _incomingChild = null;
-          });
-        }
-      });
-  }
-
-  @override
-  void didUpdateWidget(covariant _ShellBodyTransition oldWidget) {
-    super.didUpdateWidget(oldWidget);
-
-    final intent = widget.tabNavigationIntent;
-    final shouldAnimate = !MediaQuery.disableAnimationsOf(context) &&
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.iOS &&
-        intent != null &&
-        intent.fromIndex != intent.toIndex &&
-        widget.currentLocation != oldWidget.currentLocation;
-
-    if (!shouldAnimate) {
-      _outgoingChild = null;
-      _incomingChild = null;
-      _controller.stop();
-      return;
-    }
-
-    _direction = intent.toIndex > intent.fromIndex ? 1 : -1;
-    _outgoingChild = KeyedSubtree(
-      key: ValueKey<String>('outgoing:${oldWidget.currentLocation}'),
-      child: oldWidget.child,
-    );
-    _incomingChild = KeyedSubtree(
-      key: ValueKey<String>('incoming:${widget.currentLocation}'),
-      child: widget.child,
-    );
-    _controller.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final incomingChild = _incomingChild;
-    final outgoingChild = _outgoingChild;
-    final swipeEnabled = widget.allowHorizontalTabSwipe &&
-        incomingChild == null &&
-        outgoingChild == null;
-
-    if (incomingChild == null || outgoingChild == null) {
-      return _TabSwipeDetector(
-        enabled: swipeEnabled,
-        onSwipe: widget.onHorizontalTabSwipe,
-        child: _ShellBodyInset(
-          bottomInset: widget.bottomInset,
-          child: KeyedSubtree(
-            key: ValueKey<String>('static:${widget.currentLocation}'),
-            child: widget.child,
-          ),
-        ),
-      );
-    }
-
-    final curved = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-    );
-    final reverseDirection = -_direction.toDouble();
-
-    return _TabSwipeDetector(
-      enabled: false,
-      onSwipe: widget.onHorizontalTabSwipe,
-      child: ClipRect(
-        child: AnimatedBuilder(
-          animation: curved,
-          builder: (context, _) {
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                FractionalTranslation(
-                  translation: Offset(curved.value * reverseDirection, 0),
-                  child: _ShellBodyInset(
-                    bottomInset: widget.bottomInset,
-                    child: outgoingChild,
-                  ),
-                ),
-                FractionalTranslation(
-                  translation: Offset((1 - curved.value) * _direction, 0),
-                  child: _ShellBodyInset(
-                    bottomInset: widget.bottomInset,
-                    child: incomingChild,
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
 class _ShellBodyInset extends StatelessWidget {
-  const _ShellBodyInset({
-    required this.bottomInset,
-    required this.child,
-  });
+  const _ShellBodyInset({required this.bottomInset, required this.child});
 
   final double bottomInset;
   final Widget child;
@@ -332,14 +132,19 @@ const _destinations = <_ShellDestination>[
     selectedIcon: Icons.home_rounded,
   ),
   _ShellDestination(
-    label: '错题',
+    label: '题库',
     icon: Icons.menu_book_outlined,
     selectedIcon: Icons.menu_book_rounded,
   ),
   _ShellDestination(
-    label: '标签',
-    icon: Icons.sell_outlined,
-    selectedIcon: Icons.sell_rounded,
+    label: '练习',
+    icon: Icons.edit_note_outlined,
+    selectedIcon: Icons.edit_note_rounded,
+  ),
+  _ShellDestination(
+    label: '报告',
+    icon: Icons.insights_outlined,
+    selectedIcon: Icons.insights_rounded,
   ),
   _ShellDestination(
     label: '我的',
@@ -408,22 +213,19 @@ class _IosLiquidGlassTabBar extends StatelessWidget {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Theme.of(context)
-                          .colorScheme
-                          .surface
-                          .withValues(alpha: 0.70),
-                      Theme.of(context)
-                          .colorScheme
-                          .surface
-                          .withValues(alpha: 0.42),
+                      Theme.of(
+                        context,
+                      ).colorScheme.surface.withValues(alpha: 0.70),
+                      Theme.of(
+                        context,
+                      ).colorScheme.surface.withValues(alpha: 0.42),
                     ],
                   ),
                   borderRadius: BorderRadius.circular(28),
                   border: Border.all(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surface
-                        .withValues(alpha: 0.68),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surface.withValues(alpha: 0.68),
                     width: 0.9,
                   ),
                 ),
@@ -431,7 +233,8 @@ class _IosLiquidGlassTabBar extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final itemWidth = (constraints.maxWidth -
+                      final itemWidth =
+                          (constraints.maxWidth -
                               ((destinations.length - 1) * 8)) /
                           destinations.length;
 
@@ -447,17 +250,11 @@ class _IosLiquidGlassTabBar extends StatelessWidget {
                                 decoration: BoxDecoration(
                                   gradient: LinearGradient(
                                     colors: [
-                                      Theme.of(context)
-                                          .colorScheme
-                                          .surface
+                                      Theme.of(context).colorScheme.surface
                                           .withValues(alpha: 0.0),
-                                      Theme.of(context)
-                                          .colorScheme
-                                          .surface
+                                      Theme.of(context).colorScheme.surface
                                           .withValues(alpha: 0.88),
-                                      Theme.of(context)
-                                          .colorScheme
-                                          .surface
+                                      Theme.of(context).colorScheme.surface
                                           .withValues(alpha: 0.0),
                                     ],
                                   ),
@@ -480,9 +277,11 @@ class _IosLiquidGlassTabBar extends StatelessWidget {
                           ),
                           Row(
                             children: [
-                              for (var index = 0;
-                                  index < destinations.length;
-                                  index++)
+                              for (
+                                var index = 0;
+                                index < destinations.length;
+                                index++
+                              )
                                 Expanded(
                                   child: Padding(
                                     padding: EdgeInsets.only(
@@ -581,9 +380,7 @@ class _TabSwipeDetectorState extends State<_TabSwipeDetector> {
 }
 
 class _IosLiquidSelectionCapsule extends StatelessWidget {
-  const _IosLiquidSelectionCapsule({
-    required this.colorScheme,
-  });
+  const _IosLiquidSelectionCapsule({required this.colorScheme});
 
   final ColorScheme colorScheme;
 
@@ -629,14 +426,12 @@ class _IosLiquidSelectionCapsule extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Theme.of(context)
-                        .colorScheme
-                        .surface
-                        .withValues(alpha: 0.82),
-                    Theme.of(context)
-                        .colorScheme
-                        .surface
-                        .withValues(alpha: 0.0),
+                    Theme.of(
+                      context,
+                    ).colorScheme.surface.withValues(alpha: 0.82),
+                    Theme.of(
+                      context,
+                    ).colorScheme.surface.withValues(alpha: 0.0),
                   ],
                 ),
               ),
@@ -652,14 +447,12 @@ class _IosLiquidSelectionCapsule extends StatelessWidget {
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    Theme.of(context)
-                        .colorScheme
-                        .surface
-                        .withValues(alpha: 0.72),
-                    Theme.of(context)
-                        .colorScheme
-                        .surface
-                        .withValues(alpha: 0.0),
+                    Theme.of(
+                      context,
+                    ).colorScheme.surface.withValues(alpha: 0.72),
+                    Theme.of(
+                      context,
+                    ).colorScheme.surface.withValues(alpha: 0.0),
                   ],
                 ),
               ),
@@ -704,10 +497,9 @@ class _IosLiquidGlassTabItem extends StatelessWidget {
               borderRadius: BorderRadius.circular(22),
               color: selected
                   ? Colors.transparent
-                  : Theme.of(context)
-                      .colorScheme
-                      .surface
-                      .withValues(alpha: 0.08),
+                  : Theme.of(
+                      context,
+                    ).colorScheme.surface.withValues(alpha: 0.08),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,

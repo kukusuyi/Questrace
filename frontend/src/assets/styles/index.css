@@ -113,6 +113,29 @@ button,input,textarea,select{font:inherit}button,a,input,textarea,select{-webkit
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 @media print{html,body,#app{background:white!important;color:black!important}.sidebar,.app-toolbar,.mobile-nav,.mobile-add,.header-actions,.edit-action-bar,button{display:none!important}.layout-root{padding:0!important}.content-area{padding:0!important}.paper-card,.paper-panel{background:white!important;color:black!important;box-shadow:none!important;border:1px solid #ccc;break-inside:avoid}.katex-display{overflow:visible}.meta-text{color:#444!important}}
 
+/* Direct actions and grouped actions both need room after wrapping. */
+.el-dialog__footer,
+.el-message-box__btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 12px;
+  padding-top: 16px;
+}
+.el-dialog__footer > .el-button,
+.el-message-box__btns > .el-button {
+  margin: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  line-height: 1.4;
+}
+.el-dialog__footer > .el-button > span,
+.el-message-box__btns > .el-button > span {
+  overflow-wrap: anywhere;
+}
+
 /* Optional local appearance layers; opaque reading surfaces remain the default. */
 html[data-font=rounded] body{font-family:"SF Pro Rounded","Arial Rounded MT Bold","Hiragino Maru Gothic ProN","PingFang SC","Microsoft YaHei",sans-serif}
 html[data-font=serif] body{font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",SimSun,Georgia,serif}

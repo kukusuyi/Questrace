@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { getErrorMessage } from './error'
 it.each([
   [{ response: { status: 401 } }, '登录'],
@@ -17,3 +17,16 @@ it.each([
   expect(message).not.toMatch(/sk-secret|SQL|deadline|InvalidParameter/)
 })
 it('keeps local validation messages', () => expect(getErrorMessage(new Error('题目内容不能为空'))).toBe('题目内容不能为空'))
+
+it('distinguishes offline and cancelled requests, including remapped messages', () => {
+  const online = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+  try {
+    const offline = getErrorMessage({ code: 'ERR_NETWORK', message: 'Network Error' })
+    expect(offline).toContain('已离线')
+    expect(getErrorMessage(new Error(offline))).toBe(offline)
+    expect(getErrorMessage({ code: 'ERR_CANCELED' })).toContain('取消')
+    expect(getErrorMessage({ code: 'ETIMEDOUT' })).toContain('核对')
+  } finally {
+    online.mockRestore()
+  }
+})

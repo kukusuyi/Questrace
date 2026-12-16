@@ -9,7 +9,12 @@ import type {
   VectorType,
 } from './common'
 
-export interface QuestionJSON {
+export interface QuestionStructure {
+  question_type?: string
+  options?: string[]
+  source_regions?: import('@/api/study.api').Region[]
+}
+export interface QuestionJSON extends QuestionStructure {
   question_core: string
   standard_solution: string
   wrong_solution: string
@@ -131,7 +136,7 @@ export interface QuestionListItem {
   created_at: string
 }
 
-export interface QuestionDetail extends QuestionListItem {
+export interface QuestionDetail extends QuestionListItem, QuestionStructure {
   standard_solution: string
   wrong_solution: string
   semantic_summary: string

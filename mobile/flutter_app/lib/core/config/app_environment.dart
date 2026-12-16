@@ -47,6 +47,26 @@ class AppEnvironment {
     );
 
     if (kReleaseMode) {
+      final releaseFileConfig = await _loadConfigFromAsset(actualConfigAssetPath);
+      if (releaseFileConfig != null &&
+          releaseFileConfig.apiBaseUrl.trim().isNotEmpty) {
+        return AppEnvironment(
+          flavor: 'production',
+          defaultApiBaseUrl: releaseFileConfig.apiBaseUrl.trim(),
+          defaultApiBaseUrlSource: actualConfigAssetPath,
+        );
+      }
+      const releaseApiBaseUrl = String.fromEnvironment(
+        'API_BASE_URL',
+        defaultValue: '',
+      );
+      if (releaseApiBaseUrl.trim().isNotEmpty) {
+        return AppEnvironment(
+          flavor: 'production',
+          defaultApiBaseUrl: releaseApiBaseUrl.trim(),
+          defaultApiBaseUrlSource: 'dart-define=API_BASE_URL',
+        );
+      }
       return const AppEnvironment(
           flavor: 'production',
           defaultApiBaseUrl: '',

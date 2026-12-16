@@ -3,24 +3,21 @@
         <header class="page-header">
             <div>
                 <h2 class="page-title">相似题检索</h2>
-                <p class="page-subtitle">
-                    支持语义向量和错因向量两种查询方式。
-                </p>
             </div>
         </header>
 
         <section class="paper-card filter-card">
             <div class="filter-grid"><el-form-item v-if="detail?.subject_id==='cs408'" label="召回范围"><el-select v-model="recallScope"><el-option label="同一课程" value="course"/><el-option label="整个408" value="subject"/></el-select></el-form-item>
-                <el-form-item label="向量类型">
+                <el-form-item label="相似策略">
                     <el-select v-model="vectorType">
-                        <el-option label="语义相似" value="semantic" />
-                        <el-option label="错因相似" value="mistake" />
+                        <el-option label="知识点、方法、题型" value="knowledge" />
+                        <el-option label="错误模式相似" value="mistake" />
                     </el-select>
                 </el-form-item>
                 <el-form-item label="召回数量">
                     <el-input-number v-model="limit" :min="1" :max="20" />
                 </el-form-item>
-                <el-form-item label="标签过滤">
+                <el-form-item label="仅看同类标签">
                     <el-switch v-model="useTagFilter" />
                 </el-form-item>
             </div>
@@ -67,10 +64,10 @@ import { getErrorMessage } from "@/utils/error";
 const route = useRoute();
 const detail = ref<QuestionDetail | null>(null);
 const list = ref<SimilarQuestionItem[]>([]);
-const vectorType = ref<VectorType>("semantic");
+const vectorType = ref<VectorType>("knowledge");
 const recallScope=ref<"course"|"subject">("course");
 const limit = ref(10);
-const useTagFilter = ref(true);
+const useTagFilter = ref(false);
 const loading = ref(false);
 const message=ref("暂未找到同学科相似题");
 
@@ -81,13 +78,17 @@ function getQuestionID() {
 async function loadSimilar() {
     loading.value = true;
     try {
+        const mode = vectorType.value;
         const response = await findSimilarQuestions(getQuestionID(), {
                 recall_scope:recallScope.value,
                 vector_type: vectorType.value,
                 limit: limit.value,
                 use_tag_filter: useTagFilter.value,
             });
-        list.value=response.list;message.value=response.status==='indexing'?'同学科索引正在生成或等待重试':'暂未找到同学科相似题';
+        list.value = response.list;
+        if (response.status === "missing_solution") message.value = "补充错解后可查找";
+        else if (response.status === "indexing") message.value = "同学科索引正在生成或等待重试";
+        else message.value = mode === "mistake" ? "暂未找到足够相似的错题" : "暂未找到同学科相似题";
     } catch (error) {
         list.value=[];message.value=getErrorMessage(error,"相似题加载失败");
     } finally {

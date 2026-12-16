@@ -17,8 +17,8 @@ func NewSQLiteFileRepository(db *sql.DB) *SQLiteFileRepository {
 func (r *SQLiteFileRepository) Create(record model.FileRecord) (model.FileRecord, error) {
 	result, err := r.db.Exec(
 		`INSERT INTO file_record
-		(user_id, question_id, storage_provider, bucket_name, object_key, file_name, file_url, file_size, mime_type, file_type, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(id,user_id, question_id, storage_provider, bucket_name, object_key, file_name, file_url, file_size, mime_type, file_type, created_at)
+		VALUES ((SELECT (coalesce((SELECT max(id) FROM file_record),0)/4096+1)*4096+slot FROM sync_node WHERE slot>=0),?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		record.UserID,
 		nullableInt64Value(record.QuestionID),
 		record.StorageProvider,

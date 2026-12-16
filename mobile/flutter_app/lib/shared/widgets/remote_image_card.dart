@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'package:dio/dio.dart';
+import '../../core/network/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,12 +8,48 @@ import '../../core/config/effective_api_base_url.dart';
 import '../utils/remote_url.dart';
 import '../../core/storage/auth_session_repository.dart';
 
+final _relayImage = FutureProvider.autoDispose.family<Uint8List, String>((
+  ref,
+  url,
+) async {
+  ref.watch(authSessionRepositoryProvider);
+  final result = await ref
+      .watch(apiClientProvider)
+      .get<List<int>>(url, options: Options(responseType: ResponseType.bytes));
+  return Uint8List.fromList(result.data!);
+});
+
+class _PinnedImage extends ConsumerWidget {
+  const _PinnedImage(this.url, this.fit, {this.height});
+  final String url;
+  final BoxFit fit;
+  final double? height;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref
+        .watch(_relayImage(url))
+        .when(
+          loading: () => SizedBox(
+            height: height,
+            child: const Center(child: CircularProgressIndicator()),
+          ),
+          error: (_, _) => TextButton.icon(
+            onPressed: () => ref.invalidate(_relayImage(url)),
+            icon: const Icon(Icons.refresh),
+            label: const Text('重试加载原图'),
+          ),
+          data: (bytes) => Image.memory(
+            bytes,
+            fit: fit,
+            height: height,
+            width: double.infinity,
+          ),
+        );
+  }
+}
+
 class RemoteImageCard extends ConsumerWidget {
-  const RemoteImageCard({
-    super.key,
-    required this.imageUrl,
-    this.height = 220,
-  });
+  const RemoteImageCard({super.key, required this.imageUrl, this.height = 220});
 
   final String imageUrl;
   final double height;
@@ -23,9 +62,9 @@ class RemoteImageCard extends ConsumerWidget {
     final token = ref.watch(authSessionRepositoryProvider).readToken();
     final headers =
         Uri.tryParse(resolvedUrl)?.origin == Uri.tryParse(apiBaseUrl)?.origin &&
-                token != null
-            ? {'Authorization': 'Bearer $token'}
-            : <String, String>{};
+            token != null
+        ? {'Authorization': 'Bearer $token'}
+        : <String, String>{};
     if (resolvedUrl.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -40,39 +79,45 @@ class RemoteImageCard extends ConsumerWidget {
               borderRadius: BorderRadius.circular(24),
               child: Hero(
                 tag: resolvedUrl,
-                child: Image.network(
-                  resolvedUrl,
-                  headers: headers,
-                  height: height,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      height: height,
-                      width: double.infinity,
-                      color:
-                          Theme.of(context).colorScheme.surfaceContainerHighest,
-                      padding: const EdgeInsets.all(20),
-                      alignment: Alignment.center,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.broken_image_outlined, size: 32),
-                          const SizedBox(height: 12),
-                          const Text('图片预览加载失败'),
-                          const SizedBox(height: 8),
-                          Text(
-                            resolvedUrl,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
+                child: ref.watch(serverStorageKeyProvider).startsWith('relay:')
+                    ? _PinnedImage(resolvedUrl, BoxFit.cover, height: height)
+                    : Image.network(
+                        resolvedUrl,
+                        headers: headers,
+                        height: height,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          return Container(
+                            height: height,
+                            width: double.infinity,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerHighest,
+                            padding: const EdgeInsets.all(20),
+                            alignment: Alignment.center,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.broken_image_outlined,
+                                  size: 32,
+                                ),
+                                const SizedBox(height: 12),
+                                const Text('图片预览加载失败'),
+                                const SizedBox(height: 8),
+                                Text(
+                                  resolvedUrl,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
-                    );
-                  },
-                ),
               ),
             ),
             Positioned(
@@ -84,8 +129,10 @@ class RemoteImageCard extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -115,7 +162,10 @@ class RemoteImageCard extends ConsumerWidget {
   }
 
   Future<void> _openPreview(
-      BuildContext context, String imageUrl, Map<String, String> headers) {
+    BuildContext context,
+    String imageUrl,
+    Map<String, String> headers,
+  ) {
     return Navigator.of(context).push(
       PageRouteBuilder<void>(
         opaque: false,
@@ -125,27 +175,21 @@ class RemoteImageCard extends ConsumerWidget {
           return _ImagePreviewPage(imageUrl: imageUrl, headers: headers);
         },
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(
-            opacity: animation,
-            child: child,
-          );
+          return FadeTransition(opacity: animation, child: child);
         },
       ),
     );
   }
 }
 
-class _ImagePreviewPage extends StatelessWidget {
-  const _ImagePreviewPage({
-    required this.imageUrl,
-    required this.headers,
-  });
+class _ImagePreviewPage extends ConsumerWidget {
+  const _ImagePreviewPage({required this.imageUrl, required this.headers});
 
   final String imageUrl;
   final Map<String, String> headers;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
@@ -167,11 +211,16 @@ class _ImagePreviewPage extends StatelessWidget {
                     maxScale: 4,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(24),
-                      child: Image.network(
-                        imageUrl,
-                        headers: headers,
-                        fit: BoxFit.contain,
-                      ),
+                      child:
+                          ref
+                              .watch(serverStorageKeyProvider)
+                              .startsWith('relay:')
+                          ? _PinnedImage(imageUrl, BoxFit.contain)
+                          : Image.network(
+                              imageUrl,
+                              headers: headers,
+                              fit: BoxFit.contain,
+                            ),
                     ),
                   ),
                 ),

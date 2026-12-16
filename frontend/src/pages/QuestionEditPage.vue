@@ -78,6 +78,7 @@ function handleImageUploaded(payload: UploadedImage) {
     return
   }
 
+  draft.value.question_json.source_regions = []
   draft.value.source_image_id = payload.image_id
   draft.value.source_image_url = payload.image_url
   ElMessage.success('已替换当前绑定图片')
@@ -99,6 +100,7 @@ async function loadDetail() {
       chapter_locked: false,
       question_json: {
         question_core: detail.question_core,
+        question_type: detail.question_type, options: detail.options ?? [], source_regions: detail.source_regions ?? [],
         standard_solution: detail.standard_solution,
         wrong_solution: detail.wrong_solution,
       },

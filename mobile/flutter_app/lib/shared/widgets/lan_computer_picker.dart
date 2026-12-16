@@ -1,10 +1,12 @@
+import '../../shared/widgets/pair_relay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/discovery/lan_discovery.dart';
 import '../../core/storage/app_settings_controller.dart';
 
 class LanComputerPicker extends ConsumerStatefulWidget {
-  const LanComputerPicker({super.key});
+  const LanComputerPicker({super.key, this.onConnected});
+  final VoidCallback? onConnected;
   @override
   ConsumerState<LanComputerPicker> createState() => _LanComputerPickerState();
 }
@@ -38,9 +40,20 @@ class _LanComputerPickerState extends ConsumerState<LanComputerPicker> {
     try {
       await ref
           .read(appSettingsControllerProvider.notifier)
-          .setApiBaseUrlOverride(computer.url, expectedDeviceId: computer.id);
+          .setApiBaseUrlOverride(
+            computer.url,
+            expectedDeviceId: computer.id,
+            confirmPair: (code) => confirmRelay(context, code),
+          );
       if (mounted) {
-        setState(() => _message = '已连接 ${computer.name}，换网后将自动寻找这台电脑。');
+        final address = ref
+            .read(appSettingsControllerProvider)
+            .apiBaseUrlOverride;
+        setState(() => _message = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已连接 ${computer.name} · $address')),
+        );
+        widget.onConnected?.call();
       }
     } catch (_) {
       if (mounted) setState(() => _message = '连接失败，请确认电脑在线后重试。');
@@ -50,21 +63,34 @@ class _LanComputerPickerState extends ConsumerState<LanComputerPicker> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      TextButton.icon(
-        onPressed: _busy ? null : _scan,
-        icon: const Icon(Icons.wifi_find),
-        label: Text(_busy ? '正在连接局域网…' : '搜索局域网电脑'),
-      ),
-      for (final c in _computers)
-        ListTile(
-          title: Text(c.name),
-          subtitle: Text(c.url),
-          onTap: _busy ? null : () => _connect(c),
+  Widget build(BuildContext context) {
+    final settings = ref.watch(appSettingsControllerProvider);
+    bool selected(LanComputer computer) => settings.deviceId.isNotEmpty
+        ? settings.deviceId == computer.id
+        : settings.apiBaseUrlOverride == computer.url;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton.icon(
+          onPressed: _busy ? null : _scan,
+          icon: const Icon(Icons.wifi_find),
+          label: Text(_busy ? '正在连接局域网…' : '搜索局域网电脑'),
         ),
-      if (_message != null) Text(_message!),
-    ],
-  );
+        for (final c in _computers)
+          ListTile(
+            title: Text(c.name),
+            subtitle: Text(selected(c) ? settings.apiBaseUrlOverride : c.url),
+            selected: selected(c),
+            trailing: selected(c)
+                ? const Tooltip(
+                    message: '当前电脑',
+                    child: Icon(Icons.check_circle),
+                  )
+                : null,
+            onTap: _busy ? null : () => _connect(c),
+          ),
+        if (_message != null) Text(_message!),
+      ],
+    );
+  }
 }

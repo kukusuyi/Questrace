@@ -1,6 +1,9 @@
 package dto
 
+import "github.com/kukusuyi/Questrace/backend/internal/domain/model"
+
 type QuestionJSON struct {
+	model.QuestionStructure
 	QuestionCore     string `json:"question_core"`
 	StandardSolution string `json:"standard_solution"`
 	WrongSolution    string `json:"wrong_solution"`
@@ -74,6 +77,7 @@ type QuestionListItem struct {
 }
 
 type QuestionDetail struct {
+	model.QuestionStructure
 	SubjectID            string `json:"subject_id"`
 	CourseID             string `json:"course_id"`
 	ClassificationStatus string `json:"classification_status"`
@@ -99,6 +103,8 @@ type QuestionDetail struct {
 }
 
 type QuestionExportItem struct {
+	FigureURLs map[int64]string
+	model.QuestionStructure
 	SubjectID            string `json:"subject_id"`
 	CourseID             string `json:"course_id"`
 	ClassificationStatus string `json:"classification_status"`

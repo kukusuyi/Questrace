@@ -122,6 +122,12 @@ ThemeData buildAppTheme({
     side: BorderSide(color: border),
   );
   return base.copyWith(
+    popupMenuTheme: const PopupMenuThemeData(
+      position: PopupMenuPosition.under,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(8)),
+      ),
+    ),
     extensions: [
       QuestraceSurfaces(background: background, border: border, muted: muted),
     ],
