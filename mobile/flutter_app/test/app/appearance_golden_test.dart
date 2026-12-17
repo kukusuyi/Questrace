@@ -10,6 +10,8 @@ import 'package:questrace_flutter/app/theme_presets.dart';
 import 'package:questrace_flutter/core/storage/key_value_store.dart';
 import 'package:questrace_flutter/shared/widgets/appearance_card.dart';
 
+import '../host_golden.dart';
+
 void main() {
   const fontPath = String.fromEnvironment('QUESTRACE_UI_FONT');
   final reviewGoldenDir = Directory(
@@ -78,7 +80,7 @@ void main() {
           find.byType(MaterialApp),
           matchesGoldenFile(
             fontPath.isEmpty
-                ? 'goldens/appearance_${preset}_${brightness.name}.png'
+                ? hostGoldenPng('appearance_${preset}_${brightness.name}')
                 : Uri.file(
                     '${reviewGoldenDir.path}/flutter_${preset}_${brightness.name}.png',
                   ),

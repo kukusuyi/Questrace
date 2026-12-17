@@ -10,6 +10,8 @@ import 'package:questrace_flutter/features/question_list/question_repository.dar
 import 'package:questrace_flutter/shared/models/common_models.dart';
 import 'package:questrace_flutter/shared/models/question_models.dart';
 
+import '../../host_golden.dart';
+
 void main() {
   testWidgets('wraps LaTeX content in question detail sections', (
     tester,
@@ -45,7 +47,7 @@ void main() {
     expect(find.textContaining('掌握状态：未掌握'), findsOneWidget);
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/question_detail.png'),
+      matchesGoldenFile(hostGoldenPng('question_detail')),
     );
   });
 }

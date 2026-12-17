@@ -59,7 +59,7 @@ jobs:
           python3 scripts/smoke.py "dist/questrace-${version}-linux-amd64/questrace-server"
 
   flutter-tests:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
 

@@ -2,9 +2,9 @@
 
 题迹是一款面向大学生备考和专业课复习的电子错题本。你可以把考研数学、408、考公资料分析或其他学科的题目放进同一题库，保留自己的解法与批改记录，再按考点或错因找题练习。桌面版内置服务端和 Web 页面，既可独立使用，也可作为已有 Linux 服务的局域网中转。
 
-[下载正式版](https://github.com/kukusuyi/Questrace/releases) · [v2.2.1 更新说明](.github/release-notes/v2.2.1.md) · [使用指南](docs/STUDY_TOOL.md) · [API 参考](docs/API.md)
+[下载正式版](https://github.com/kukusuyi/Questrace/releases) · [v2.2.2 更新说明](.github/release-notes/v2.2.2.md) · [使用指南](docs/STUDY_TOOL.md) · [API 参考](docs/API.md)
 
-## 2.2.1 功能速览
+## 2.2 系列功能速览
 
 | 你想做什么 | 从哪里开始 |
 | --- | --- |
@@ -85,7 +85,7 @@
 
 ## 源码构建
 
-开发者需要 Go 1.25+、Node.js 22+；构建 APK 另需 Flutter 3.44.0、JDK 17 与 Android SDK。正式流水线固定这些版本，并在 macOS runner 上执行 Flutter golden 测试，以保证图像基线和发行产物可重复。
+开发者需要 Go 1.25+、Node.js 22+；构建 APK 另需 Flutter 3.44.0、JDK 17 与 Android SDK。正式流水线固定这些版本，并在 macOS 26 ARM64 上严格比较 Flutter 截图。外观、题目列表和详情在 macOS ARM64 与 Linux x64 分别使用 `_macos.png` / `_linux_x64.png` 基准，其余宿主沿用既有基准；未放宽像素匹配。
 
 ```sh
 node scripts/build.mjs
@@ -94,7 +94,7 @@ npm ci
 npm run dist
 ```
 
-`build.mjs` ：它先检查本机是否存在 Go 1.25+，再构建 Vue、嵌入网页并生成独立 Go 程序，最后复制到 Electron 的 resources。第一阶段输出位于 `dist/questrace-<版本>-<系统>-<架构>/`（例如 `dist/questrace-2.2.1-macos-arm64/`），其中的服务端程序名为 `questrace-server`；随后必须在 `desktop/` 执行 `npm run dist` 才会生成 Windows/macOS 桌面包。可用 `GOOS`/`GOARCH` 选择后端目标；桌面外壳应在对应系统打包。Linux 输出包括 `start.sh`。
+`build.mjs` ：它先检查本机是否存在 Go 1.25+，再构建 Vue、嵌入网页并生成独立 Go 程序，最后复制到 Electron 的 resources。第一阶段输出位于 `dist/questrace-<版本>-<系统>-<架构>/`（例如 `dist/questrace-2.2.2-macos-arm64/`），其中的服务端程序名为 `questrace-server`；随后必须在 `desktop/` 执行 `npm run dist` 才会生成 Windows/macOS 桌面包。可用 `GOOS`/`GOARCH` 选择后端目标；桌面外壳应在对应系统打包。Linux 输出包括 `start.sh`。
 
 若出现 `Go compiler not found`，请先安装 Go 1.25+ 并确认 `go version` 可执行。
 
@@ -146,7 +146,7 @@ Electron 窗口 / 浏览器 / Flutter（Android、iOS）
 - `mobile/flutter_app/`：Android/iOS 客户端源码（Dart 包 `questrace_flutter`）
 - `design-system/questrace/`：主题与界面规范
 - `scripts/`：发行构建入口
-- `docs/API.md`：2.2.1 服务端接口说明
+- `docs/API.md`：2.2.2 服务端接口说明
 
 1.x 的 MySQL、对象存储和独立服务器部署资料保留在 `master` 与 `dev-ios-adaptation` 分支。2.0 不提供 1.x 数据迁移工具。
 

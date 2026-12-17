@@ -8,7 +8,7 @@ func BuildSpec() map[string]any {
 		"info": map[string]any{
 			"title":       "题迹 Questrace Backend API",
 			"description": "题迹个人题库、刷题、AI 批改与学习分析接口。",
-			"version":     "2.2.1",
+			"version":     "2.2.2",
 		},
 		"servers": []map[string]any{
 			{"url": "/"},

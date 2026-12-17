@@ -227,7 +227,7 @@ jobs:
 
   flutter-tests:
     needs: preflight
-    runs-on: macos-latest
+    runs-on: macos-26
     env:
       RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
     steps:

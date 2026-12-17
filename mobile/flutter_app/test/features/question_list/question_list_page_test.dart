@@ -10,6 +10,8 @@ import 'package:questrace_flutter/features/question_list/question_repository.dar
 import 'package:questrace_flutter/shared/models/common_models.dart';
 import 'package:questrace_flutter/shared/models/question_models.dart';
 
+import '../../host_golden.dart';
+
 void main() {
   testWidgets('renders LaTeX question preview in question list cards', (
     tester,
@@ -24,9 +26,7 @@ void main() {
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: buildAppTheme(),
-          home: const QuestionListPage(
-            initialFilter: ListQuestionFilter(),
-          ),
+          home: const QuestionListPage(initialFilter: ListQuestionFilter()),
         ),
       ),
     );
@@ -47,8 +47,10 @@ void main() {
       findsNothing,
     );
     expect(find.textContaining('掌握状态：未掌握'), findsOneWidget);
-    await expectLater(find.byType(MaterialApp),
-        matchesGoldenFile('goldens/question_list.png'));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile(hostGoldenPng('question_list')),
+    );
   });
 }
 
